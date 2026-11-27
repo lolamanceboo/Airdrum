@@ -1,0 +1,236 @@
+"""
+OBJETIVO
+
+La batería: detectar los golpes de cada baqueta, hacer sonar el instrumento y dibujarlo todo.
+
+    Golpe = la bola atraviesa el parche de un instrumento de arriba a abajo, y lo bastante rápido
+    Volumen = depende de la velocidad vertical (vy) que da Kalman
+
+Usamos la velocidad de Kalman y no la detección: calcular la velocidad restando posiciones de la detección
+sería muy ruidoso (un temblor de 2 px se leería como velocidad).
+"""
+
+import os
+import time
+import cv2
+import numpy as np
+import pygame
+import config
+
+
+class Bateria:
+    def __init__(self, n_baquetas=2):
+        # 1. PREPARAR EL SONIDO con pygame.mixer: play() NO bloquea (el sonido va en otro hilo),
+        #    así el vídeo no se congela mientras suena un instrumento
+        pygame.mixer.init(frequency=44100,   # muestras por segundo (calidad CD)
+                          size=-16,          # 16 bits con signo
+                          channels=1,        # mono: para golpes de batería no hace falta estéreo
+                          buffer=512)        # buffer pequeño = menos retraso: 512/44100 ≈ 12 ms (el de por defecto, ≈ 93 ms, se nota)
+        pygame.mixer.set_num_channels(16)    # hasta 16 sonidos a la vez: si suena el platillo y damos al charles, no se corta
+
+        # Cargamos todos los .wav UNA vez al empezar (cargarlos en el golpe añadiría retraso).
+        # Mismo orden que config.INSTRUMENTOS: el instrumento k suena con self.sonidos[k]
+        self.sonidos = [pygame.mixer.Sound(os.path.join(config.CARPETA_SONIDOS, ins['sonido']))
+                        for ins in config.INSTRUMENTOS]
+
+        # MEMORIA entre un frame y el siguiente
+        self.ultimo_golpe_instrumento = [0.0] * len(config.INSTRUMENTOS)   # cuándo sonó cada instrumento (para iluminarlo)
+        self.y_anterior = [None] * n_baquetas                              # y de cada baqueta en el frame anterior (para ver si cruza el parche)
+        self.ultimo_golpe_baqueta = [0.0] * n_baquetas                     # cuándo golpeó cada baqueta (para no contar golpes dobles)
+
+    # 2. DETECTAR EL GOLPE
+    def actualizar(self, i, x, y, vx, vy):
+        """
+        Se llama en cada frame con el estado de la baqueta i que da el tracker.
+        Mira si acaba de atravesar un parche hacia abajo. Si es así, suena y devuelve el índice del instrumento.
+        """
+        ahora = time.time()
+        y_antes = self.y_anterior[i]
+        self.y_anterior[i] = y        # apuntamos la y actual ANTES de cualquier return, para que siempre esté al día
+
+        # 2.1 ¿ES UN GOLPE?
+        #   - y_antes is None: primer frame de la baqueta (o se acaba de recuperar) -> no hay con qué comparar
+        #   - vy < 4 px/frame: está quieta, va lenta o SUBE (en la imagen la y crece hacia abajo, así que bajar es vy > 0)
+        #     -> así no suena al apoyar la baqueta despacio ni al levantarla
+        if y_antes is None or vy < config.VEL_GOLPE:
+            return None
+
+        # 2.2 ANTIRREBOTE: si esta baqueta ha golpeado hace menos de 0,12 s, no cuenta
+        #     (evita que suene dos veces porque la bola oscile alrededor de la línea del parche)
+        if ahora - self.ultimo_golpe_baqueta[i] < config.TIEMPO_ENTRE_GOLPES:
+            return None
+
+        # 2.3 ¿HA CRUZADO EL PARCHE DE ALGÚN INSTRUMENTO? Condiciones:
+        #   - abs(x - cx) <= ancho: está horizontalmente dentro del instrumento (ancho = semieje de la elipse)
+        #   - y_antes < cy <= y: en el frame anterior estaba por ENCIMA del parche y ahora en él o por debajo
+        # Cruzar una línea es un evento que pasa una vez. Estar dentro de la elipse del instrumento duraría varios frames (sonaría
+        # repetido) y, a 20 px/frame, la bola podría saltarse la elipse (16 px de alto) sin caer nunca dentro.
+        # Tampoco esperamos a que la baqueta frene.
+        for k, ins in enumerate(config.INSTRUMENTOS):
+            cx, cy = ins['centro']
+            if abs(x - cx) <= ins['ancho'] and y_antes < cy <= y:
+                # 2.4 Volumen según la velocidad: vy / 20, entre 0.4 y 1
+                #     nunca más de 1 (el máximo de pygame) ni menos de 0.4 (sin esto el golpe más suave sonaría a 4/20 = 0.2)
+                volumen = max(0.4, min(1.0, vy / config.VEL_MAXIMA))
+                self.sonidos[k].set_volume(volumen)
+                self.sonidos[k].play()
+                self.ultimo_golpe_instrumento[k] = ahora      # para iluminarlo
+                self.ultimo_golpe_baqueta[i] = ahora          # para el antirrebote
+                print(f'Baqueta {i}: {ins["nombre"]} en ({x:.0f}, {y:.0f}) a {vy:.1f} px/frame')   # útil para contar golpes en los resultados
+                return k                                      # un golpe solo hace sonar UN instrumento
+        return None
+
+    # 3. OLVIDAR: la baqueta i se ha perdido
+    def olvidar(self, i):
+        """
+        Borramos su y anterior. Si no, al reaparecer (p. ej. desaparece arriba en y = 100 y vuelve abajo en y = 400)
+        parecería que ha cruzado todos los parches de golpe -> golpe falso.
+        """
+        self.y_anterior[i] = None
+
+    # 4. SALIDA DE VÍDEO: la batería
+    def dibujar(self, frame):
+        """
+        Batería de cristal blanca. Solo el instrumento que acaba de sonar brilla en neón de su color.
+        """
+        ahora = time.time()
+        golpeados = [ahora - t < config.TIEMPO_ILUMINADO for t in self.ultimo_golpe_instrumento]   # True si sonó hace menos de 0,2 s
+
+        # 4.1 CRISTAL: OpenCV no dibuja con transparencia, así que dibujamos los instrumentos rellenos en una copia
+        #     y la mezclamos con el frame: resultado = 0.15·copia + 0.85·frame -> semitransparente, se nos sigue viendo detrás
+        capa = frame.copy()
+        for ins in config.INSTRUMENTOS:
+            dibujar_instrumento(capa, ins, BLANCO, 1, BLANCO)
+        cv2.addWeighted(capa, 0.15, frame, 0.85, 0, frame)
+        for ins, golpeado in zip(config.INSTRUMENTOS, golpeados):
+            if not golpeado:
+                dibujar_instrumento(frame, ins, (235, 235, 235), 1, None)    # contornos finos y detalles de los que no suenan
+
+        # 4.2 NEÓN solo en los golpeados (si no hay ninguno, no gastamos tiempo)
+        if any(golpeados):
+            # Halo: en una imagen negra dibujamos los golpeados con líneas gordas de su color...
+            brillo = np.zeros_like(frame)
+            for ins, golpeado in zip(config.INSTRUMENTOS, golpeados):
+                if golpeado:
+                    dibujar_instrumento(brillo, ins, ins['color'], 8, ins['color'])
+            # ...y lo difuminamos con un filtro gaussiano (σ = 4; (0, 0) = el tamaño del kernel sale de σ).
+            # Truco: lo hacemos a MITAD de tamaño (4 veces menos píxeles) y volvemos a agrandar. Como ya es borroso
+            # no se nota, y no perdemos FPS
+            pequeno = cv2.resize(brillo, None, fx=0.5, fy=0.5)
+            pequeno = cv2.GaussianBlur(pequeno, (0, 0), 4)
+            brillo = cv2.resize(pequeno, (frame.shape[1], frame.shape[0]))
+            cv2.add(frame, brillo, frame)       # SUMAR = la luz se acumula; cv2.add satura en 255 (no vuelve a 0 como uint8)
+            # Encima, el "tubo" del neón: el mismo color aclarado (media entre el color y el blanco)
+            for ins, golpeado in zip(config.INSTRUMENTOS, golpeados):
+                if golpeado:
+                    claro = tuple(int(c * 0.5 + 127) for c in ins['color'])
+                    dibujar_instrumento(frame, ins, claro, 2, None)
+
+
+# 5. FUNCIONES DE DIBUJO
+BLANCO = (255, 255, 255)
+AA = cv2.LINE_AA              # antialiasing: líneas suavizadas (sin dientes de sierra)
+
+
+def dibujar_instrumento(img, ins, color, grosor, relleno):
+    """
+    Dibuja un instrumento con un color y un grosor. relleno = color del relleno, o None para no rellenar
+    (sin relleno se dibujan además los detalles finos).
+    """
+    cx, cy = ins['centro']
+    a, b = ins['ancho'], ins['alto']        # semiejes de la elipse del parche
+
+    # 5.1 TAMBOR (caja y toms): aro de arriba (elipse) + aro de abajo (media elipse) + dos laterales
+    if ins['tipo'] == 'tambor':
+        h = ins['cuerpo']                   # altura del cuerpo del tambor
+        if relleno is not None:
+            cv2.rectangle(img, (cx - a, cy), (cx + a, cy + h), relleno, -1)
+            cv2.ellipse(img, (cx, cy + h), (a, b), 0, 0, 180, relleno, -1, AA)
+            cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, relleno, -1, AA)
+        cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, color, grosor, AA)          # aro de arriba
+        cv2.ellipse(img, (cx, cy + h), (a, b), 0, 0, 180, color, grosor, AA)      # aro de abajo (solo la mitad de delante)
+        cv2.line(img, (cx - a, cy), (cx - a, cy + h), color, grosor, AA)          # laterales
+        cv2.line(img, (cx + a, cy), (cx + a, cy + h), color, grosor, AA)
+        if relleno is None:   # detalles finos: parche y varillas de tensión
+            cv2.ellipse(img, (cx, cy), (a - 6, b - 4), 0, 0, 360, color, 1, AA)
+            for k in (-0.6, 0.0, 0.6):
+                y = cy + int(b * np.sqrt(1 - k * k))     # ecuación de la elipse: la varilla empieza justo en la curva del aro
+                cv2.line(img, (cx + int(k * a), y + 5), (cx + int(k * a), y + h - 5), color, 1, AA)
+
+    # 5.2 PLATILLO Y CHARLES: elipse plana + soporte vertical hasta abajo
+    else:
+        cv2.line(img, (cx, cy + b), (cx, img.shape[0]), color, max(1, grosor // 2), AA)   # soporte
+        if ins['tipo'] == 'charles':   # el charles son dos platillos: dibujamos también el de abajo
+            cv2.ellipse(img, (cx, cy + 8), (a, b), 0, 0, 180, color, grosor, AA)
+        if relleno is not None:
+            cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, relleno, -1, AA)
+        cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, color, grosor, AA)
+        if relleno is None:   # surco y campana del centro
+            cv2.ellipse(img, (cx, cy), (a * 2 // 3, b * 2 // 3), 0, 0, 360, color, 1, AA)
+            cv2.ellipse(img, (cx, cy - 2), (a // 7, b // 3), 0, 0, 360, color, 1, AA)
+
+
+def dibujar_baqueta(frame, estela, x, y, vx, vy):
+    """
+    Estela de las últimas posiciones, punta roja con aro verde y flecha de velocidad.
+    """
+    for k, (px, py) in enumerate(estela):              # las más viejas (k pequeño), más pequeñas -> cola que se desvanece
+        cv2.circle(frame, (int(px), int(py)), 1 + k // 3, (180, 130, 255), -1, AA)
+    cv2.circle(frame, (int(x), int(y)), 11, (0, 255, 0), 2, AA)
+    cv2.circle(frame, (int(x), int(y)), 6, (0, 0, 255), -1, AA)
+    cv2.circle(frame, (int(x), int(y)), 2, BLANCO, -1, AA)
+    # Flecha solo si se mueve a más de 2 px/frame: comparamos con 4 = 2² para no calcular la raíz
+    if vx * vx + vy * vy > 4:
+        punta = (int(x + 3 * vx), int(y + 3 * vy))      # x3 para que se vea bien
+        cv2.arrowedLine(frame, (int(x), int(y)), punta, (0, 255, 0), 2, AA, tipLength=0.3)
+
+
+# PRUEBA: python bateria.py
+# Para probar este archivo solo (sin el desbloqueo): cámara + detección + Kalman + batería, con los FPS.
+# Esperamos ver:
+#   - al bajar rápido la baqueta sobre un instrumento: suena UNA vez y se ilumina en neón
+#   - más fuerte cuanto más rápido golpeamos
+#   - al apoyar la baqueta despacio o al subirla: no suena
+#   - en la consola, cada golpe con su instrumento y su velocidad (sirve para contar golpes en los resultados)
+# Teclas: q = salir
+if __name__ == '__main__':
+    from collections import deque
+    from camara import Camara, abrir_ventana, mostrar
+    from deteccion import Detector
+    from kalman import TrackerKalman, actualizar_trackers
+
+    cam = Camara()
+    detector = Detector()
+    trackers = [TrackerKalman(), TrackerKalman()]     # un Kalman por baqueta
+    bateria = Bateria(n_baquetas=2)
+    estelas = [deque(maxlen=12), deque(maxlen=12)]   # últimas posiciones de cada baqueta
+    frames, fps, t0 = 0, 0, time.time()
+    abrir_ventana('AirDrum')
+
+    while True:
+        frame = cam.leer()
+        if frame is None:
+            break
+        bolas = detector.procesar(frame)          # detección
+        actualizar_trackers(trackers, bolas)      # seguimiento
+
+        bateria.dibujar(frame)                    # primero la batería, para que las baquetas queden POR ENCIMA
+        for i, t in enumerate(trackers):
+            if t.perdido() or t.frames_sin_ver > 3:
+                estelas[i].clear()
+                bateria.olvidar(i)
+                continue
+            x, y, vx, vy = t.estado()
+            bateria.actualizar(i, x, y, vx, vy)
+            estelas[i].append((x, y))
+            dibujar_baqueta(frame, estelas[i], x, y, vx, vy)
+
+        frames += 1
+        if time.time() - t0 >= 1:
+            fps, frames, t0 = frames / (time.time() - t0), 0, time.time()
+        cv2.putText(frame, f'FPS: {fps:.0f}', (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, BLANCO, 2, AA)
+        mostrar('AirDrum', frame)
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+    cam.cerrar()
+    cv2.destroyAllWindows()
