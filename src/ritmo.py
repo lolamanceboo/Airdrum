@@ -104,6 +104,7 @@ class Ritmo:
         self.notas = [{'t': self.inicio + t * self.spt, 'ins': NOMBRES.index(ins), 'estado': None}
                       for t, ins in golpes]
         self.puntos, self.combo, self.combo_max = 0, 0, 0
+        self.desfases = []               # diferencia (s) entre cada golpe acertado y su nota
         self.textos = []                 # mensajes que flotan: (texto, color, x, y, instante)
         self.activo = True
         self.terminado = False
@@ -122,7 +123,9 @@ class Ritmo:
         """k = índice del instrumento golpeado."""
         if not self.activo or self.terminado:
             return
-        ahora = time.time()
+        # LATENCIA: el golpe lo vemos tarde (la imagen tarda en llegar del móvil y el tracker suaviza), así que el
+        # instante REAL del golpe es un poco antes de ahora. Sin esto, todos los golpes salen tarde (BIEN o FALLO)
+        ahora = time.time() - config.LATENCIA
         # La nota pendiente de ese instrumento más cercana en el tiempo (si está dentro de la ventana)
         candidatas = [n for n in self.notas if n['estado'] is None and n['ins'] == k
                       and abs(n['t'] - ahora) <= config.VENTANA_BIEN]
@@ -132,6 +135,7 @@ class Ritmo:
                 self.mensaje('X', (150, 150, 150), k)
             return
         nota = min(candidatas, key=lambda n: abs(n['t'] - ahora))
+        self.desfases.append(ahora - nota['t'])            # > 0: golpe tarde, < 0: golpe pronto (para ajustar LATENCIA)
         if abs(nota['t'] - ahora) <= config.VENTANA_PERFECTO:
             nota['estado'], puntos, color = 'perfecto', 100, (0, 255, 255)
         else:
@@ -147,7 +151,9 @@ class Ritmo:
             return
         ahora = time.time()
         for n in self.notas:
-            if n['estado'] is None and ahora > n['t'] + config.VENTANA_BIEN:   # ya no da tiempo: fallo
+            # ya no da tiempo: fallo (con la misma corrección de LATENCIA que golpe(), para no dar por fallada
+            # una nota cuyo golpe todavía no nos ha llegado)
+            if n['estado'] is None and ahora - config.LATENCIA > n['t'] + config.VENTANA_BIEN:
                 n['estado'] = 'fallo'
                 self.combo = 0
                 self.mensaje('FALLO', (60, 60, 255), n['ins'])
@@ -197,6 +203,11 @@ class Ritmo:
             texto_centrado(frame, f'Aciertos: {porcentaje:.0f} %   (perfectos {perfectos}, bien {bien}, fallos {len(aciertos) - perfectos - bien})',
                            320, 260, 0.55, (220, 220, 220), 1)
             texto_centrado(frame, f'Combo maximo: {self.combo_max}    Record: {self.record.get(nombre, 0)}', 320, 290, 0.6, (220, 220, 220), 1)
+            # Desfase medio: si sale siempre positivo (tarde) o negativo (pronto), sumarlo a LATENCIA en config.py
+            if self.desfases:
+                media = 1000 * np.mean(self.desfases)
+                lado = 'tarde' if media > 0 else 'pronto'
+                texto_centrado(frame, f'Desfase medio: {abs(media):.0f} ms {lado}', 320, 318, 0.55, (180, 220, 255), 1)
             texto_centrado(frame, 'R = repetir   1, 2, 3 = otra cancion   M = tocar libre', 320, 350, 0.55, (200, 200, 200), 1)
 
 

@@ -143,5 +143,8 @@ TIEMPOS_CUENTA = 4          # tiempos de cuenta atrás antes de empezar (tic, ti
 ENCENDIDO_ANTES = 0.5       # el tambor se enciende 0,5 s antes de su momento (lo que se tarda en reaccionar y bajar la baqueta)
 VENTANA_PERFECTO = 0.15     # golpe a menos de 0,15 s del momento justo -> PERFECTO (100 puntos)
 VENTANA_BIEN = 0.35         # a menos de 0,35 s -> BIEN (50 puntos); más -> FALLO
+LATENCIA = 0.10             # segundos que tarda en llegarnos un golpe (cámara del móvil + tracker). Se resta al instante
+                            # del golpe. Para ajustarla: la pantalla final enseña el desfase medio; si pone "80 ms tarde",
+                            # sumar 0.08; si pone "pronto", restar. Con el móvil por USB suele ser menor que por wifi
 VOLUMEN_BASE = 0.6          # volumen de la música de fondo (0-1)
 VOLUMEN_GUIA = 0.6          # dentro de la música de fondo, volumen de los golpes guía (lo que hay que tocar) frente al bajo

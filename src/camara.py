@@ -24,6 +24,9 @@ class Camara:
         # Ojo: set() es una petición, la cámara puede no hacer caso -> comprobamos los FPS reales en la prueba del final
         if not self.cap.isOpened():
             raise RuntimeError('No se ha podido abrir la cámara. Revisa FUENTE en config.py')
+        # Buffer de 1 frame: si el programa va un poco más lento que la cámara, OpenCV acumula frames y leemos uno
+        # VIEJO (se nota como retraso). Con 1 siempre leemos el más reciente. Algunas cámaras ignoran esta petición
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
         # 2. PREPARAR LA CORRECCIÓN DE LA DISTORSIÓN (una sola vez)
         # Cargamos lo que guardó calibracion.py:
