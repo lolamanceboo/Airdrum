@@ -71,7 +71,7 @@ class Bateria:
         if not candidatos:
             return None
 
-        # 2.4 Si en el mismo frame cruza dos parches (la caja está debajo de los toms y se solapan en x),
+        # 2.4 Si en el mismo frame cruza dos parches (no debería pasar: en config ningún instrumento se solapa en x),
         #     suena el que tiene la bola más CENTRADA (distancia al centro dividida entre su semieje: 0 = centro, 1 = borde).
         #     Antes ganaba siempre el primero de la lista, aunque la bola estuviera en su borde
         k = min(candidatos, key=lambda k: abs(x - config.INSTRUMENTOS[k]['centro'][0]) / config.INSTRUMENTOS[k]['ancho'])
