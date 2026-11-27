@@ -37,7 +37,6 @@ class Bateria:
         self.ultimo_golpe_instrumento = [0.0] * len(config.INSTRUMENTOS)   # cuándo sonó cada instrumento (para iluminarlo)
         self.y_anterior = [None] * n_baquetas                              # y de cada baqueta en el frame anterior (para ver si cruza el parche)
         self.ultimo_golpe_baqueta = [0.0] * n_baquetas                     # cuándo golpeó cada baqueta (para no contar golpes dobles)
-        self.pendientes = []                                               # notas del ritmo que faltan por sonar: (instante, instrumento)
 
     # 2. DETECTAR EL GOLPE
     def actualizar(self, i, x, y, vx, vy):
@@ -93,16 +92,6 @@ class Bateria:
         self.sonidos[k].play()
         self.ultimo_golpe_instrumento[k] = time.time()
 
-    # EXTRA: al desbloquear, AirDrum toca el ritmo que ha leído en las tarjetas
-    def tocar_ritmo(self, nombres):
-        """
-        Programa una nota cada INTERVALO_RITMO segundos. No usamos time.sleep (congelaría el vídeo):
-        guardamos cuándo tiene que sonar cada una y dibujar() las va haciendo sonar cuando llega su momento.
-        """
-        indice = {ins['nombre']: k for k, ins in enumerate(config.INSTRUMENTOS)}    # 'Caja' -> 4
-        ahora = time.time()
-        self.pendientes = [(ahora + j * config.INTERVALO_RITMO, indice[n]) for j, n in enumerate(nombres)]
-
     # 3. OLVIDAR: la baqueta i se ha perdido
     def olvidar(self, i):
         """
@@ -117,9 +106,6 @@ class Bateria:
         Batería de cristal blanca. Solo el instrumento que acaba de sonar brilla en neón de su color.
         """
         ahora = time.time()
-        # Notas del ritmo programadas que ya toca hacer sonar
-        while self.pendientes and self.pendientes[0][0] <= ahora:
-            self.sonar(self.pendientes.pop(0)[1], 0.8)
         golpeados = [ahora - t < config.TIEMPO_ILUMINADO for t in self.ultimo_golpe_instrumento]   # True si sonó hace menos de 0,2 s
 
         # 4.1 CRISTAL: OpenCV no dibuja con transparencia, así que dibujamos los instrumentos rellenos en una copia

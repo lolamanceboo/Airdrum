@@ -5,8 +5,8 @@ AirDrum completo: junta todas las piezas en el bucle principal.
 
     cámara -> detección -> tracker (Kalman o partículas) -> desbloqueo (bloqueado) o batería (desbloqueado) -> salida de vídeo
 
-    1) Empieza BLOQUEADO: hay que enseñar las 4 tarjetas de partitura en el orden de la contraseña
-    2) Al acertar -> ACCESO CONCEDIDO, AirDrum toca el ritmo leído y la batería empieza a sonar
+    1) Empieza BLOQUEADO: hay que enseñar las 4 tarjetas de partitura (notas) en el orden de la contraseña
+    2) Al acertar -> ACCESO CONCEDIDO, AirDrum toca la melodía leída y la batería empieza a sonar
     3) Con la tecla m: modo ritmo (minijuego tipo Guitar Hero, ritmo.py)
 
 Teclas: q = salir   k = cambiar entre Kalman y filtro de partículas   b = volver a bloquear
@@ -24,7 +24,7 @@ from camara import Camara, abrir_ventana, mostrar
 from deteccion import Detector
 from kalman import TrackerKalman, actualizar_trackers
 from particulas import TrackerParticulas
-from desbloqueo import Desbloqueo
+from desbloqueo import Desbloqueo, tocar_melodia
 from bateria import Bateria, dibujar_baqueta, BLANCO, AA
 from ritmo import Ritmo
 
@@ -97,7 +97,7 @@ while True:
     # Va ANTES de dibujar nada encima, para que SIFT vea la imagen limpia
     else:
         if desbloqueo.actualizar(frame):
-            bateria.tocar_ritmo(desbloqueo.ritmo)     # acaba de desbloquearse: AirDrum toca el ritmo de las tarjetas
+            melodia = tocar_melodia(desbloqueo.melodia)   # acaba de desbloquearse: AirDrum toca la melodía de las tarjetas
     desbloqueo.dibujar(frame)                     # SIEMPRE: también pinta el recuadro de ACCESO CONCEDIDO
 
     # 2.4 SALIDA DE VÍDEO

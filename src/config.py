@@ -61,21 +61,21 @@ TIEMPO_ENTRE_GOLPES = 0.12  # segundos mínimos entre dos golpes del mismo palo 
 TIEMPO_ILUMINADO = 0.2      # segundos que brilla el instrumento golpeado
 
 # ---------- Desbloqueo: lectura de partituras ----------
-# La contraseña es un ritmo de 4 notas: hay que enseñar a la cámara las 4 tarjetas en este orden.
-# Se puede repetir instrumento (se enseña la misma tarjeta dos veces, quitándola entre medias).
-CONTRASENA = ['Caja', 'Charles', 'Tom 1', 'Caja']
+# La contraseña es una melodía de 4 notas: hay que enseñar a la cámara las 4 tarjetas en este orden
+# (impresas o en la pantalla de otro móvil, pasándolas). Al acertar, AirDrum toca la melodía.
+CONTRASENA = ['Do', 'Mi', 'Sol', 'La']
 
 # Tarjeta canónica (la de tarjetas.py y la que sale al enderezar con la homografía), en píxeles
 TARJETA_ANCHO, TARJETA_ALTO = 840, 594
-PENTAGRAMA_Y_ABAJO = 420     # y de la línea de abajo del pentagrama
+PENTAGRAMA_Y_ABAJO = 380     # y de la línea de abajo del pentagrama
 SEPARACION_LINEAS = 40       # distancia entre dos líneas seguidas
 NOTA_X = 470                 # x del centro de la nota
 
-# Altura de la nota de cada instrumento, en medios espacios desde la línea de abajo (como en una partitura de batería):
-#   caja = 3er espacio (5), tom 2 = 4ª línea (6), tom 1 = 4º espacio (7), charles = encima del pentagrama (9),
-#   platillo = en una línea adicional por encima (10). Los platillos llevan cabeza ✕ y los tambores cabeza rellena
-#   (como en las partituras reales; el programa solo usa la altura).
-POSICIONES = {'Caja': 5, 'Tom 2': 6, 'Tom 1': 7, 'Charles': 9, 'Platillo': 10}
+# Clave de sol. Altura de cada nota en medios espacios desde la línea de abajo (0 = 1ª línea = Mi):
+#   Do = línea adicional por debajo (-2), Re = debajo de la 1ª línea (-1), Mi = 1ª línea (0), Fa = 1er espacio (1),
+#   Sol = 2ª línea (2), La = 2º espacio (3), Si = 3ª línea (4)
+NOTAS = {'Do': -2, 'Re': -1, 'Mi': 0, 'Fa': 1, 'Sol': 2, 'La': 3, 'Si': 4}
+FRECUENCIAS = {'Do': 261.63, 'Re': 293.66, 'Mi': 329.63, 'Fa': 349.23, 'Sol': 392.00, 'La': 440.00, 'Si': 493.88}   # Hz (Do4 a Si4)
 
 # SIFT (reconocer la tarjeta y su homografía)
 SIFT_ESCALA = 0.5            # SIFT se pasa sobre el frame a la mitad de tamaño: ~4 veces más rápido
@@ -92,7 +92,7 @@ FRAMES_ESTABLE = 8           # frames seguidos leyendo la MISMA nota para acepta
 FRAMES_SIN_TARJETA = 8       # frames seguidos sin ver ninguna tarjeta para dar la anterior por quitada
 TIEMPO_RESET = 10.0          # segundos sin aceptar tarjetas -> se borra lo que llevamos
 TIEMPO_BLOQUEO = 3.0         # segundos bloqueado tras fallar la contraseña
-INTERVALO_RITMO = 0.35       # segundos entre notas al tocar el ritmo leído al desbloquear
+DURACION_NOTA = 0.35         # segundos de cada nota al tocar la melodía al desbloquear
 
 # ---------- Filtro de partículas (extra) ----------
 N_PARTICULAS = 300

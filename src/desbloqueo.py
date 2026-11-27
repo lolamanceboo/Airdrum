@@ -2,15 +2,16 @@
 OBJETIVO
 
 Sistema de seguridad: antes de tocar hay que desbloquear AirDrum enseñando a la cámara 4 tarjetas de partitura
-en un orden concreto (la contraseña es un ritmo). Cada tarjeta es un pentagrama con una nota, y la ALTURA de la
-nota dice qué instrumento es (como en una partitura de batería real).
+en un orden concreto (la contraseña es una melodía). Cada tarjeta es un pentagrama en clave de sol con una nota,
+y la ALTURA de la nota dice cuál es (Do, Re, Mi...). Las tarjetas pueden estar impresas o en la pantalla de un móvil.
 
     Detección de patrones (LectorPartituras), en dos pasos:
         1) SIFT + homografía (RANSAC): ¿hay una tarjeta en el frame y dónde? -> la enderezamos (warpPerspective)
         2) Otsu + Canny + Hough: las 5 líneas del pentagrama y su separación
-           + transformada de distancia: dónde está la cabeza de la nota -> su altura -> el instrumento
+           + transformada de distancia: dónde está la cabeza de la nota -> su altura -> la nota
     Extracción de información (Desbloqueo): decodificador con memoria que guarda hasta 4 notas y al cuarto
-        las compara con la contraseña -> si coinciden se desbloquea; si no, se bloquea unos segundos y se borra.
+        las compara con la contraseña -> si coinciden se desbloquea (y suena la melodía); si no, se bloquea unos
+        segundos y se borra.
 
 SIFT es lo más caro de todo el programa, así que solo se ejecuta MIENTRAS ESTÁ BLOQUEADO.
 """
@@ -18,8 +19,10 @@ SIFT es lo más caro de todo el programa, así que solo se ejecuta MIENTRAS EST�
 import time
 import cv2
 import numpy as np
+import pygame
 import config
 from tarjetas import dibujar_tarjeta
+from ritmo import tono
 
 AA = cv2.LINE_AA
 
@@ -91,7 +94,7 @@ class LectorPartituras:
     # 3. HOUGH: LÍNEAS DEL PENTAGRAMA Y ALTURA DE LA NOTA
     def leer_nota(self, carta):
         """
-        carta = la tarjeta ya enderezada (840x594, en gris). Devuelve el nombre del instrumento o None.
+        carta = la tarjeta ya enderezada (840x594, en gris). Devuelve la nota ('Do', 'Re'...) o None.
         No nos fiamos de que la homografía sea perfecta: en vez de suponer dónde están las líneas, las MEDIMOS.
         """
         # 3.1 Zona del pentagrama (entre las bandas de figuras de arriba y de abajo)
@@ -106,8 +109,11 @@ class LectorPartituras:
 
         # 3.3 Canny (bordes) + HoughLinesP (segmentos rectos). Con longitud mínima de 200 px solo pasan las líneas
         #     del pentagrama: la línea adicional (80 px), la plica y los bordes de la nota son más cortos.
-        #     maxLineGap = 40: une los dos trozos de una línea cortada por la nota
-        self.bordes = cv2.Canny(self.binaria, 50, 150)
+        #     maxLineGap = 40: une los dos trozos de una línea cortada por la nota.
+        #     Antes de Hough DILATAMOS los bordes (3x3): si la homografía no es perfecta, una línea enderezada queda un
+        #     poco ondulada y su borde de 1 px no cae entero en una sola recta de Hough (le faltan votos). Engordado a
+        #     3 px, sí. En las pruebas, sin dilatar se perdía una línea en el 5 % de los frames; dilatando, en ninguno
+        self.bordes = cv2.dilate(cv2.Canny(self.binaria, 50, 150), np.ones((3, 3), np.uint8))
         segmentos = cv2.HoughLinesP(self.bordes, 1, np.pi / 180, config.HOUGH_UMBRAL,
                                     minLineLength=config.HOUGH_LONG_MIN, maxLineGap=40)
         if segmentos is None:
@@ -149,17 +155,18 @@ class LectorPartituras:
         self.cabeza = (x0 + xa + cx, y0 + cy, radio)
         y_nota = y0 + cy
 
-        # 3.8 ALTURA -> POSICIÓN: cuántos medios espacios está por encima de la línea de abajo (redondeando).
-        #     Entre dos posiciones hay 20 px: se puede equivocar la homografía en casi 10 px sin que cambie la lectura
+        # 3.8 ALTURA -> POSICIÓN: cuántos medios espacios está por encima de la línea de abajo (redondeando;
+        #     negativa si está por debajo, como el Do). Entre dos posiciones hay 20 px: se puede equivocar la
+        #     homografía en casi 10 px sin que cambie la lectura
         posicion = int(round((y_abajo - y_nota) / (separacion / 2)))
-        return next((ins for ins, p in config.POSICIONES.items() if p == posicion), None)
+        return next((nota for nota, p in config.NOTAS.items() if p == posicion), None)
 
     # 4. TODO JUNTO
     def procesar(self, frame):
         """
         Devuelve (esquinas, nombre):
             esquinas = las 4 esquinas de la tarjeta en el frame (para dibujarla), o None si no hay tarjeta
-            nombre   = el instrumento leído, o None si hay tarjeta pero no se ha podido leer bien
+            nombre   = la nota leída, o None si hay tarjeta pero no se ha podido leer bien
         """
         # La cámara nos da la imagen EN ESPEJO, y SIFT no es invariante a la reflexión (una tarjeta en espejo
         # tiene otros descriptores). Deshacemos el espejo solo aquí, para leer la tarjeta al derecho
@@ -184,13 +191,14 @@ class LectorPartituras:
 class Desbloqueo:
     def __init__(self):
         self.lector = LectorPartituras()
-        self.memoria = []             # MEMORIA del decodificador: instrumentos aceptados, p. ej. ['Caja', 'Charles']
+        self.memoria = []             # MEMORIA del decodificador: notas aceptadas, p. ej. ['Do', 'Mi']
         self.abierto = False          # True cuando se ha acertado la contraseña
-        self.ritmo = []               # el ritmo acertado (para tocarlo al desbloquear)
+        self.melodia = []             # la melodía acertada (para tocarla al desbloquear)
+        self.ultima_aceptada = None   # última nota aceptada (para saber si la tarjeta ha cambiado)
         self.candidato = None         # nota que se está leyendo ahora
         self.frames_estable = 0       # cuántos frames seguidos se lleva leyendo el candidato
         self.frames_sin_tarjeta = 0   # cuántos frames seguidos sin ver ninguna tarjeta
-        self.esperando_quitar = False # tras aceptar una tarjeta hay que quitarla antes de la siguiente
+        self.esperando_quitar = False # tras aceptar una tarjeta hay que quitarla o cambiar de nota antes de la siguiente
         self.ultima_nota = 0.0        # instante de la última tarjeta aceptada (para borrar la memoria si pasa mucho)
         self.bloqueado_hasta = 0.0    # instante hasta el que está bloqueado tras fallar
         self.mensaje = ''
@@ -223,8 +231,12 @@ class Desbloqueo:
         # 5.3 Leer la tarjeta (detección de patrones)
         self.esquinas, self.leida = self.lector.procesar(frame)
 
-        # 5.4 ¿SE HA QUITADO LA TARJETA? Hacen falta 8 frames seguidos sin verla (un frame sin verla puede ser
-        #     solo un desenfoque). Solo entonces se puede aceptar la siguiente -> así la misma tarjeta no cuenta dos veces
+        # 5.4 ¿YA SE PUEDE ACEPTAR OTRA TARJETA? Tras aceptar una, la misma tarjeta no puede contar dos veces.
+        #     Se puede seguir de dos formas:
+        #       - QUITARLA: 8 frames seguidos sin ver ninguna tarjeta (uno solo puede ser un desenfoque).
+        #         Es la única forma de repetir nota (p. ej. Do, Do)
+        #       - CAMBIAR DE NOTA: se lee una nota distinta de la última aceptada (al pasar la foto en el móvil
+        #         la tarjeta no desaparece, solo cambia la nota)
         if self.esquinas is None:
             self.frames_sin_tarjeta += 1
             if self.frames_sin_tarjeta >= config.FRAMES_SIN_TARJETA:
@@ -233,7 +245,9 @@ class Desbloqueo:
             return False
         self.frames_sin_tarjeta = 0
         if self.esperando_quitar:
-            return False
+            if self.leida is None or self.leida == self.ultima_aceptada:
+                return False
+            self.esperando_quitar = False      # otra nota: seguimos (y la estabilidad de abajo decide si se acepta)
 
         # 5.5 ESTABILIDAD: hay que leer la MISMA nota 8 frames seguidos. Una lectura suelta mal hecha (la tarjeta
         #     moviéndose, borrosa) no basta para cambiar la contraseña
@@ -246,6 +260,7 @@ class Desbloqueo:
 
         # 5.6 TARJETA ACEPTADA: a la memoria
         self.memoria.append(self.candidato)
+        self.ultima_aceptada = self.candidato
         self.esperando_quitar = True
         self.ultima_nota = ahora
         self.candidato, self.frames_estable = None, 0
@@ -255,7 +270,7 @@ class Desbloqueo:
         if len(self.memoria) == len(config.CONTRASENA):
             if self.memoria == config.CONTRASENA:
                 self.abierto = True                                       # acierto -> se desbloquea la batería
-                self.ritmo = list(self.memoria)
+                self.melodia = list(self.memoria)
                 self.mensaje = 'DESBLOQUEADO'
             else:
                 self.bloqueado_hasta = ahora + config.TIEMPO_BLOQUEO      # fallo -> bloqueado 3 s
@@ -273,12 +288,12 @@ class Desbloqueo:
                 cv2.polylines(frame, [self.esquinas.astype(np.int32)], True, color, 2, AA)
                 x = max(int(self.esquinas[:, 0].min()), 5)               # debajo de la tarjeta, a la izquierda
                 y = min(int(self.esquinas[:, 1].max()) + 25, frame.shape[0] - 15)
-                texto = 'Quitala' if self.esperando_quitar else (self.leida or '?')
+                texto = 'Cambiala' if self.esperando_quitar else (self.leida or '?')
                 cv2.putText(frame, texto, (x, y), cv2.FONT_HERSHEY_DUPLEX, 0.7, color, 1, AA)
                 llenado = min(self.frames_estable / config.FRAMES_ESTABLE, 1)
                 cv2.rectangle(frame, (x, y + 6), (x + int(120 * llenado), y + 10), color, -1)
 
-            # 6.2 Las 4 casillas de la memoria, arriba a la izquierda, con el instrumento de cada tarjeta aceptada
+            # 6.2 Las 4 casillas de la memoria, arriba a la izquierda, con la nota de cada tarjeta aceptada
             for k in range(len(config.CONTRASENA)):
                 x0 = 15 + k * 85
                 cv2.rectangle(frame, (x0, 45), (x0 + 78, 80), (255, 255, 255), 2)
@@ -299,12 +314,28 @@ class Desbloqueo:
         cv2.putText(frame, texto, (x0 + 7, 22 + h), cv2.FONT_HERSHEY_DUPLEX, 0.6, color, 1, AA)
 
 
+# 7. EXTRA: AL DESBLOQUEAR, AirDrum TOCA LA MELODÍA LEÍDA
+def tocar_melodia(notas):
+    """
+    Sintetiza la melodía con NumPy (la misma función tono() que la música del modo ritmo: seno + armónicos que se
+    apagan) y la hace sonar con pygame. play() no bloquea, así que el vídeo sigue mientras suena.
+    """
+    if not pygame.mixer.get_init():                       # por si se usa sin la batería (prueba de este archivo)
+        pygame.mixer.init(frequency=44100, size=-16, channels=1, buffer=512)
+    audio = np.concatenate([tono(config.FRECUENCIAS[n], config.DURACION_NOTA, 0.25, (1.0, 0.4, 0.15))
+                            for n in notas])                  # una nota detrás de otra
+    audio = 0.8 * audio / np.max(np.abs(audio))               # normalizar a [-0.8, 0.8]
+    sonido = pygame.mixer.Sound(buffer=(audio * 32767).astype(np.int16).tobytes())   # 16 bits con signo
+    sonido.play()
+    return sonido                                             # hay que guardarlo: si se borra, deja de sonar
+
+
 # PRUEBA: python desbloqueo.py
-# Para probar este archivo solo (sin baquetas ni batería). Contraseña por defecto: Caja, Charles, Tom 1, Caja.
+# Para probar este archivo solo (sin baquetas ni batería). Contraseña por defecto: Do, Mi, Sol, La.
 #   1) Enseñamos una tarjeta: se recuadra (amarillo -> verde) y, tras 8 frames, se apunta en una casilla
-#   2) Si no la quitamos, no se vuelve a apuntar; al quitarla y volver a enseñarla, sí
+#   2) Si no la quitamos, no se vuelve a apuntar; al quitarla y volver a enseñarla, o al pasar a otra nota, sí
 #   3) Cuatro tarjetas mal -> BLOQUEADO 3 s; dos y esperar 10 s -> 'Tiempo agotado'; r -> borra la memoria
-#   4) Las cuatro bien -> ACCESO CONCEDIDO
+#   4) Las cuatro bien -> ACCESO CONCEDIDO y suena la melodía
 # La segunda ventana enseña los pasos: tarjeta enderezada con las líneas de Hough (rojo) y la cabeza de la nota (verde).
 # Teclas: g = guardar los pasos (para el informe)   r = borrar la memoria   q = salir
 if __name__ == '__main__':
@@ -312,6 +343,7 @@ if __name__ == '__main__':
 
     cam = Camara()
     desbloqueo = Desbloqueo()
+    desbloqueo.melodia_tocada = False
     lector = desbloqueo.lector
     abrir_ventana('Desbloqueo')
     frames, fps, t0, n = 0, 0, time.time(), 0
@@ -321,7 +353,9 @@ if __name__ == '__main__':
         if frame is None:
             break
         original = frame.copy()
-        desbloqueo.actualizar(frame)
+        if desbloqueo.actualizar(frame) and not desbloqueo.melodia_tocada:
+            melodia = tocar_melodia(desbloqueo.melodia)      # guardamos el sonido para que no deje de sonar
+            desbloqueo.melodia_tocada = True
         desbloqueo.dibujar(frame)
 
         # Ventana de pasos: tarjeta enderezada + líneas encontradas + cabeza de la nota (en la columna de la nota)
