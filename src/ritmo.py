@@ -32,37 +32,40 @@ ACORDES = [(110.00, [220.00, 261.63, 329.63]),     # La menor: bajo La, notas La
            (98.00, [196.00, 246.94, 293.66])]      # Sol:      bajo Sol, notas Sol-Si-Re
 
 
-def tono(f, dur, caida, armonicos=(1.0, 0.3)):
+def tono(f, dur, caida, armonicos=(1.0, 0.3), sr=SR):
     """Una nota: suma de senos (fundamental + armónicos) que se apaga exponencialmente."""
-    t = np.arange(int(dur * SR)) / SR
+    t = np.arange(int(dur * sr)) / sr
     onda = sum(a * np.sin(2 * np.pi * f * (k + 1) * t) for k, a in enumerate(armonicos))
     return onda * np.exp(-t / caida)
 
 
 def crear_base(bpm, n_compases):
     """Cuenta atrás (tic, tic, tic, tic) + n_compases de música. Devuelve un pygame.mixer.Sound."""
+    # Generamos el sonido con el mismo formato que está usando pygame (en algunos ordenadores es estéreo o 48000 Hz)
+    sr, _, canales = pygame.mixer.get_init()
     spt = 60 / bpm                                                  # segundos por tiempo
-    total = int((config.TIEMPOS_CUENTA + 4 * n_compases + 2) * spt * SR)
+    total = int((config.TIEMPOS_CUENTA + 4 * n_compases + 2) * spt * sr)
     audio = np.zeros(total)
 
     def poner(sonido, segundo):
-        i = int(segundo * SR)
+        i = int(segundo * sr)
         trozo = sonido[:max(0, total - i)]
         audio[i:i + len(trozo)] += trozo
 
     for k in range(config.TIEMPOS_CUENTA):                          # cuenta atrás: tic agudo en cada tiempo
-        poner(0.5 * tono(1500, 0.05, 0.015), k * spt)
+        poner(0.5 * tono(1500, 0.05, 0.015, sr=sr), k * spt)
     inicio = config.TIEMPOS_CUENTA * spt
     for c in range(n_compases):
         bajo, notas = ACORDES[c % 4]
         for tiempo in range(4):
             t0 = inicio + (4 * c + tiempo) * spt
-            poner(0.6 * tono(bajo, spt, 0.35, (1.0, 0.5, 0.2)), t0)                    # bajo
+            poner(0.6 * tono(bajo, spt, 0.35, (1.0, 0.5, 0.2), sr), t0)                    # bajo
             for media in range(2):                                                     # arpegio en corcheas
                 nota = notas[(2 * tiempo + media) % 3] * 2
-                poner(0.25 * tono(nota, spt / 2, 0.12, (1.0, 0.2)), t0 + media * spt / 2)
+                poner(0.25 * tono(nota, spt / 2, 0.12, (1.0, 0.2), sr), t0 + media * spt / 2)
     audio = audio / np.max(np.abs(audio)) * 0.8
-    return pygame.mixer.Sound(buffer=(audio * 32767).astype(np.int16).tobytes())
+    muestras = np.repeat((audio * 32767).astype(np.int16), canales)    # si es estéreo, la misma muestra en los dos canales
+    return pygame.mixer.Sound(buffer=muestras.tobytes())
 
 
 class Ritmo:
