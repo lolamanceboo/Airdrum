@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 import pygame
 import config
+import interfaz as ui
 from tarjetas import dibujar_tarjeta
 from ritmo import tono
 
@@ -193,6 +194,7 @@ class Desbloqueo:
         self.lector = LectorPartituras()
         self.memoria = []             # MEMORIA del decodificador: notas aceptadas, p. ej. ['Do', 'Mi']
         self.abierto = False          # True cuando se ha acertado la contraseña
+        self.t_abierto = 0.0          # instante en que se desbloqueó (para el aviso de ACCESO CONCEDIDO)
         self.melodia = []             # la melodía acertada (para tocarla al desbloquear)
         self.ultima_aceptada = None   # última nota aceptada (para saber si la tarjeta ha cambiado)
         self.candidato = None         # nota que se está leyendo ahora
@@ -270,6 +272,7 @@ class Desbloqueo:
         if len(self.memoria) == len(config.CONTRASENA):
             if self.memoria == config.CONTRASENA:
                 self.abierto = True                                       # acierto -> se desbloquea la batería
+                self.t_abierto = ahora
                 self.melodia = list(self.memoria)
                 self.mensaje = 'DESBLOQUEADO'
             else:
@@ -278,40 +281,67 @@ class Desbloqueo:
             self.memoria = []                                             # en los dos casos se borra la memoria
         return self.abierto
 
-    # 6. SALIDA DE VÍDEO
+    # 6. SALIDA DE VÍDEO (con las piezas de interfaz.py: sirve igual en 640x480 que en la vista agrandada)
     def dibujar(self, frame):
-        if not self.abierto:
-            # 6.1 La tarjeta que se ve: amarillo = SIFT la encuentra pero no se lee la nota; verde = leída
-            #     La barra de debajo se llena mientras se lee la misma nota (estabilidad)
-            if self.esquinas is not None:
-                color = (0, 255, 0) if self.leida else (0, 255, 255)
-                cv2.polylines(frame, [self.esquinas.astype(np.int32)], True, color, 2, AA)
-                x = max(int(self.esquinas[:, 0].min()), 5)               # debajo de la tarjeta, a la izquierda
-                y = min(int(self.esquinas[:, 1].max()) + 25, frame.shape[0] - 15)
-                texto = 'Cambiala' if self.esperando_quitar else (self.leida or '?')
-                cv2.putText(frame, texto, (x, y), cv2.FONT_HERSHEY_DUPLEX, 0.7, color, 1, AA)
-                llenado = min(self.frames_estable / config.FRAMES_ESTABLE, 1)
-                cv2.rectangle(frame, (x, y + 6), (x + int(120 * llenado), y + 10), color, -1)
-
-            # 6.2 Las 4 casillas de la memoria, arriba a la izquierda, con la nota de cada tarjeta aceptada
-            for k in range(len(config.CONTRASENA)):
-                x0 = 15 + k * 85
-                cv2.rectangle(frame, (x0, 45), (x0 + 78, 80), (255, 255, 255), 2)
-                if k < len(self.memoria):
-                    cv2.putText(frame, self.memoria[k], (x0 + 6, 68), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, AA)
-
-        # 6.3 Recuadro arriba a la derecha con el estado:
-        #     verde = ACCESO CONCEDIDO | rojo = BLOQUEADO con la cuenta atrás | naranja = esperando tarjetas
+        ahora = time.time()
         if self.abierto:
-            texto, color = 'ACCESO CONCEDIDO', (0, 255, 0)
-        elif time.time() < self.bloqueado_hasta:
-            texto, color = f'BLOQUEADO {self.bloqueado_hasta - time.time():.0f} s', (0, 0, 255)
+            # 6.1 Al desbloquear: aviso verde 2 s en el centro (después, el estado se ve en la barra de arriba)
+            if ahora - self.t_abierto < 2:
+                ui.aviso(frame, 'ACCESO CONCEDIDO', ui.VERDE)
+            return
+
+        # 6.2 LA TARJETA QUE SE VE: esquinas tipo escáner. Amarillo = SIFT la encuentra pero la nota aún no se lee;
+        #     verde = leída. Debajo, una etiqueta con la nota y una barra que se llena mientras se lee la misma nota
+        if self.esquinas is not None:
+            color = ui.VERDE if self.leida else (0, 220, 255)
+            for k in range(4):
+                esquina, siguiente, anterior = self.esquinas[k], self.esquinas[(k + 1) % 4], self.esquinas[k - 1]
+                for otra in (siguiente, anterior):          # dos trazos desde cada esquina, de un 20 % del lado
+                    fin = esquina + 0.2 * (otra - esquina)
+                    cv2.line(frame, ui.p(frame, *esquina), ui.p(frame, *fin), color, ui.grosor(frame, 2.5), ui.AA)
+            x = float(self.esquinas[:, 0].min())
+            y = float(self.esquinas[:, 1].max()) + 8                   # debajo de la tarjeta...
+            if y > 370:                                                # ...o encima, si abajo taparía el panel
+                y = max(float(self.esquinas[:, 1].min()) - 26, 36)
+            txt = 'Cambia de tarjeta' if self.esperando_quitar else (self.leida or 'Leyendo...')
+            w = ui.etiqueta(frame, txt, max(x, 5), y, color)
+            llenado = min(self.frames_estable / config.FRAMES_ESTABLE, 1)
+            if llenado > 0 and not self.esperando_quitar:
+                cv2.rectangle(frame, ui.p(frame, max(x, 5) + 6, y + 21), ui.p(frame, max(x, 5) + 6 + (w - 12) * llenado, y + 23),
+                              color, -1)
+
+        # 6.3 PANEL DE ABAJO: las 4 casillas de la memoria. Las aceptadas muestran su nota; la siguiente, borde blanco.
+        #     Si se ha fallado, todo en rojo con la cuenta atrás
+        castigo = ahora < self.bloqueado_hasta
+        x0, x1, y0 = 170, 470, 395
+        ui.oscurecer(frame, x0, y0, x1, y0 + 72, 0.65, radio=8)
+        ui.rect_redondeado(frame, x0, y0, x1, y0 + 72, ui.ROJO if castigo else (90, 90, 90), radio=8, g=1)
+        ui.texto(frame, 'DESBLOQUEO', x0 + 12, y0 + 17, 0.38, ui.GRIS)
+        if castigo:
+            estado, color_estado = f'Contrasena incorrecta  ({self.bloqueado_hasta - ahora:.0f} s)', ui.ROJO
+        elif self.mensaje and self.mensaje != 'DESBLOQUEADO':
+            estado, color_estado = self.mensaje, ui.NARANJA
         else:
-            texto, color = self.mensaje or 'Ensena las tarjetas', (0, 165, 255)
-        (w, h), _ = cv2.getTextSize(texto, cv2.FONT_HERSHEY_DUPLEX, 0.6, 1)
-        x0 = frame.shape[1] - w - 25
-        cv2.rectangle(frame, (x0, 12), (x0 + w + 14, 22 + h + 10), color, 2)
-        cv2.putText(frame, texto, (x0 + 7, 22 + h), cv2.FONT_HERSHEY_DUPLEX, 0.6, color, 1, AA)
+            estado, color_estado = 'Ensena las 4 notas en orden', ui.GRIS
+        ui.texto(frame, estado, x1 - 12, y0 + 17, 0.38, color_estado, derecha=True)
+        n = len(config.CONTRASENA)
+        ancho = (x1 - x0 - 24 - (n - 1) * 8) / n
+        for k in range(n):
+            a = x0 + 12 + k * (ancho + 8)
+            if castigo:
+                borde = ui.ROJO
+            elif k < len(self.memoria):
+                borde = ui.ACENTO
+            elif k == len(self.memoria):
+                borde = ui.BLANCO
+            else:
+                borde = (90, 90, 90)
+            ui.rect_redondeado(frame, a, y0 + 26, a + ancho, y0 + 60, (35, 30, 25), radio=6)
+            ui.rect_redondeado(frame, a, y0 + 26, a + ancho, y0 + 60, borde, radio=6, g=1.5 if k <= len(self.memoria) else 1)
+            if k < len(self.memoria):
+                ui.texto(frame, self.memoria[k], a + ancho / 2, y0 + 49, 0.55, ui.BLANCO, centrado=True)
+            else:
+                ui.texto(frame, str(k + 1), a + ancho / 2, y0 + 49, 0.45, (110, 110, 110), centrado=True)
 
 
 # 7. EXTRA: AL DESBLOQUEAR, AirDrum TOCA LA MELODÍA LEÍDA

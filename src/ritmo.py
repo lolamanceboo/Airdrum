@@ -23,10 +23,10 @@ import cv2
 import numpy as np
 import pygame
 import config
+import interfaz as ui
 from canciones import CANCIONES
 
 AA = cv2.LINE_AA
-FUENTE = cv2.FONT_HERSHEY_DUPLEX
 SR = 44100                         # muestras por segundo del sonido
 NOMBRES = [ins['nombre'] for ins in config.INSTRUMENTOS]
 
@@ -231,6 +231,7 @@ class Ritmo:
             self.record[nombre] = max(self.record.get(nombre, 0), self.puntos)
 
     # ---------- 3. DIBUJAR ----------
+    # Con las piezas de interfaz.py: coordenadas en 640x480, escaladas a la imagen en la que se dibuja
     def dibujar(self, frame):
         if not self.activo:
             return
@@ -238,6 +239,9 @@ class Ritmo:
         if self.terminado:
             self.dibujar_final(frame)
             return
+        e = ui.escala(frame)
+        def ejes(a, b):                                          # semiejes de elipse escalados
+            return int(a * e), int(b * e)
 
         # 3.1 ANILLOS QUE SE CIERRAN: cada nota que viene tiene un anillo alrededor de su tambor que encoge
         #     del doble de tamaño al tamaño del tambor en ANTICIPACION segundos. Golpear cuando "encaja"
@@ -246,9 +250,9 @@ class Ritmo:
             if n['estado'] is None and 0 < falta <= config.ANTICIPACION:
                 ins = config.INSTRUMENTOS[n['ins']]
                 p = falta / config.ANTICIPACION                  # 1 = acaba de aparecer, 0 = ¡ya!
-                escala = 1 + p
-                ejes = (int((ins['ancho'] + 6) * escala), int((ins['alto'] + 8) * escala))
-                cv2.ellipse(frame, ins['centro'], ejes, 0, 0, 360, ins['color'], 1 + int(3 * (1 - p)), AA)
+                s = 1 + p
+                cv2.ellipse(frame, ui.p(frame, *ins['centro']), ejes((ins['ancho'] + 6) * s, (ins['alto'] + 8) * s),
+                            0, 0, 360, ins['color'], ui.grosor(frame, 1 + 3 * (1 - p)), AA)
 
         # 3.2 EFECTOS DE LOS GOLPES (duran 0,45 s): anillos que se expanden y la puntuación pequeña
         for tipo, k, t0 in self.efectos:
@@ -261,45 +265,45 @@ class Ritmo:
             if tipo in ('perfecto', 'bien'):
                 color = (0, 215, 255) if tipo == 'perfecto' else ins['color']       # dorado o el color del tambor
                 s = 1 + 0.8 * p
-                cv2.ellipse(frame, (cx, cy), (int(a * s), int(b * s)), 0, 0, 360, color, max(1, int(4 * (1 - p))), AA)
+                cv2.ellipse(frame, ui.p(frame, cx, cy), ejes(a * s, b * s), 0, 0, 360, color, ui.grosor(frame, 4 * (1 - p)), AA)
                 if tipo == 'perfecto':                           # destello: segundo anillo blanco y 8 rayos
-                    cv2.ellipse(frame, (cx, cy), (int(a * (1 + 0.4 * p)), int(b * (1 + 0.4 * p))), 0, 0, 360,
-                                (255, 255, 255), max(1, int(2 * (1 - p))), AA)
+                    s = 1 + 0.4 * p
+                    cv2.ellipse(frame, ui.p(frame, cx, cy), ejes(a * s, b * s), 0, 0, 360, ui.BLANCO,
+                                ui.grosor(frame, 2 * (1 - p)), AA)
                     for ang in np.arange(8) * np.pi / 4:
                         r1, r2 = 1.2 + 0.6 * p, 1.5 + 0.9 * p
-                        cv2.line(frame, (int(cx + a * r1 * np.cos(ang)), int(cy + b * 2 * r1 * np.sin(ang))),
-                                 (int(cx + a * r2 * np.cos(ang)), int(cy + b * 2 * r2 * np.sin(ang))), color, 2, AA)
-                texto = '+100' if tipo == 'perfecto' else '+50'
-                texto_centrado(frame, texto, cx, int(cy - b - 12 - 25 * p), 0.6, color, 1)
+                        cv2.line(frame, ui.p(frame, cx + a * r1 * np.cos(ang), cy + b * 2 * r1 * np.sin(ang)),
+                                 ui.p(frame, cx + a * r2 * np.cos(ang), cy + b * 2 * r2 * np.sin(ang)), color,
+                                 ui.grosor(frame, 2), AA)
+                ui.texto(frame, '+100' if tipo == 'perfecto' else '+50', cx, cy - b - 12 - 25 * p, 0.55, color,
+                         centrado=True, sombra=True)
             else:                                                # fallo (rojo) o golpe que sobraba (gris): una x
-                color = (60, 60, 255) if tipo == 'fallo' else (160, 160, 160)
-                d = 10
-                cv2.line(frame, (cx - d, cy - d), (cx + d, cy + d), color, 3, AA)
-                cv2.line(frame, (cx - d, cy + d), (cx + d, cy - d), color, 3, AA)
-        self.efectos = [e for e in self.efectos if ahora - e[2] < 0.45]
+                color = ui.ROJO if tipo == 'fallo' else ui.GRIS
+                for dx in (-9, 9):
+                    cv2.line(frame, ui.p(frame, cx - dx, cy - 9), ui.p(frame, cx + dx, cy + 9), color, ui.grosor(frame, 3), AA)
+        self.efectos = [ef for ef in self.efectos if ahora - ef[2] < 0.45]
 
-        # 3.3 MARCADOR: franja oscura arriba con la canción, los puntos y el combo, y la barra de progreso
+        # 3.3 MARCADOR: franja oscura con la canción, los puntos y el combo, y la barra de progreso debajo
         datos = CANCIONES[self.cancion]
-        franja = frame[45:95]
-        franja[:] = (franja * 0.4).astype(np.uint8)              # oscurecer solo esa franja (semitransparente)
-        cv2.putText(frame, datos['nombre'], (15, 66), FUENTE, 0.5, (255, 255, 255), 1, AA)
-        cv2.putText(frame, datos['autor'], (15, 86), FUENTE, 0.4, (170, 170, 170), 1, AA)
-        texto_centrado(frame, f'{self.puntos}', 320, 82, 1.0, (255, 255, 255), 2)
+        ui.oscurecer(frame, 0, 30, config.ANCHO, 78, 0.5)
+        ui.texto(frame, datos['nombre'], 15, 50, 0.5)
+        ui.texto(frame, datos['autor'], 15, 68, 0.38, ui.GRIS)
+        ui.texto(frame, f'{self.puntos}', 320, 66, 0.95, g=2, centrado=True)
         if self.combo >= 2:                                      # combo: más grande justo al subir, y cambia de color
             salto = max(0.0, 1 - (ahora - self.t_combo) / 0.15)
-            color = (255, 255, 255) if self.combo < 5 else (0, 230, 255) if self.combo < 10 else (0, 140, 255)
-            cv2.putText(frame, f'x{self.combo}', (520, 84), FUENTE, 0.8 + 0.3 * salto, color, 2, AA)
-            cv2.putText(frame, 'COMBO', (520, 60), FUENTE, 0.35, (170, 170, 170), 1, AA)
+            color = ui.BLANCO if self.combo < 5 else (0, 230, 255) if self.combo < 10 else (0, 140, 255)
+            ui.texto(frame, 'COMBO', 625, 46, 0.32, ui.GRIS, derecha=True)
+            ui.texto(frame, f'x{self.combo}', 625, 70, 0.75 + 0.25 * salto, color, g=2, derecha=True)
         progreso = np.clip((ahora - self.inicio) / (self.notas[-1]['t'] - self.inicio), 0, 1)
-        cv2.rectangle(frame, (0, 95), (int(640 * progreso), 98), (255, 200, 0), -1)
+        cv2.rectangle(frame, ui.p(frame, 0, 78), ui.p(frame, config.ANCHO * progreso, 80), ui.ACENTO, -1)
 
         # 3.4 CUENTA ATRÁS: número grande con un círculo que se cierra en cada tiempo
         if ahora < self.inicio:
             quedan = (self.inicio - ahora) / self.spt            # tiempos que faltan
             numero = int(np.ceil(quedan))
             p = numero - quedan                                  # de 0 a 1 dentro de cada tiempo
-            cv2.circle(frame, (320, 215), int(70 - 30 * p), (255, 200, 0), 3, AA)
-            texto_centrado(frame, str(numero), 320, 240, 2.2, (255, 255, 255), 4)
+            cv2.circle(frame, ui.p(frame, 320, 215), int((70 - 30 * p) * e), ui.ACENTO, ui.grosor(frame, 3), AA)
+            ui.texto(frame, str(numero), 320, 238, 2.0, g=4, centrado=True, sombra=True)
 
     def dibujar_final(self, frame):
         """Pantalla final: nota de S a D, puntos y estadísticas."""
@@ -308,29 +312,20 @@ class Ritmo:
         perfectos, bien = estados.count('perfecto'), estados.count('bien')
         fallos = len(estados) - perfectos - bien
         porcentaje = self.puntos / (100 * len(estados))          # puntos sobre el máximo posible
-        nota, color = next((n, c) for lim, n, c in [(0.95, 'S', (0, 215, 255)), (0.85, 'A', (0, 255, 120)),
-                                                    (0.70, 'B', (255, 200, 0)), (0.50, 'C', (255, 120, 200)),
-                                                    (0.00, 'D', (80, 80, 255))] if porcentaje >= lim)
+        nota, color = next((n, c) for lim, n, c in [(0.95, 'S', (0, 215, 255)), (0.85, 'A', ui.VERDE),
+                                                    (0.70, 'B', ui.ACENTO), (0.50, 'C', (230, 120, 230)),
+                                                    (0.00, 'D', ui.ROJO)] if porcentaje >= lim)
         frame[:] = (frame * 0.3).astype(np.uint8)
-        cv2.rectangle(frame, (130, 105), (510, 415), (40, 30, 20), -1)
-        cv2.rectangle(frame, (130, 105), (510, 415), (255, 200, 0), 2, AA)
-        texto_centrado(frame, nombre.upper(), 320, 135, 0.6, (255, 255, 255), 1, False)
-        texto_centrado(frame, nota, 320, 225, 3.0, color, 6, False)
-        texto_centrado(frame, f'{self.puntos} puntos', 320, 270, 0.9, (255, 255, 255), 2, False)
-        texto_centrado(frame, f'Perfectos {perfectos}   Bien {bien}   Fallos {fallos}', 320, 305, 0.5, (220, 220, 220), 1, False)
-        texto_centrado(frame, f'Combo maximo {self.combo_max}   Record {self.record.get(nombre, 0)}', 320, 330, 0.5, (220, 220, 220), 1, False)
+        ui.rect_redondeado(frame, 140, 100, 500, 420, (38, 30, 24), radio=12)
+        ui.rect_redondeado(frame, 140, 100, 500, 420, ui.ACENTO, radio=12, g=1.5)
+        ui.texto(frame, 'RESULTADO', 320, 128, 0.4, ui.GRIS, centrado=True)
+        ui.texto(frame, nombre.upper(), 320, 150, 0.6, centrado=True)
+        ui.texto(frame, nota, 320, 240, 3.0, color, g=6, centrado=True)
+        ui.texto(frame, f'{self.puntos} puntos', 320, 280, 0.85, g=2, centrado=True)
+        ui.texto(frame, f'Perfectos {perfectos}    Bien {bien}    Fallos {fallos}', 320, 312, 0.45, (220, 220, 220), centrado=True)
+        ui.texto(frame, f'Combo maximo {self.combo_max}    Record {self.record.get(nombre, 0)}', 320, 336, 0.45, (220, 220, 220), centrado=True)
         if self.desfases:                                        # para ajustar LATENCIA en config.py
             media = 1000 * np.mean(self.desfases)
-            texto_centrado(frame, f'Desfase medio: {abs(media):.0f} ms {"tarde" if media > 0 else "pronto"}',
-                           320, 355, 0.45, (180, 220, 255), 1, False)
-        texto_centrado(frame, 'R repetir   1 2 3 cancion   M tocar libre', 320, 395, 0.45, (170, 170, 170), 1, False)
-
-
-def texto_centrado(frame, texto, cx, y, escala, color, grosor, sombra=True):
-    """Texto centrado en x = cx. Con sombra negra desplazada para que se lea sobre la imagen de la cámara
-    (sobre el panel oscuro del final no hace falta)."""
-    (w, _), _ = cv2.getTextSize(texto, FUENTE, escala, grosor)
-    x = cx - w // 2
-    if sombra:
-        cv2.putText(frame, texto, (x + 2, y + 2), FUENTE, escala, (0, 0, 0), grosor + 1, AA)
-    cv2.putText(frame, texto, (x, y), FUENTE, escala, color, grosor, AA)
+            ui.texto(frame, f'Desfase medio: {abs(media):.0f} ms {"tarde" if media > 0 else "pronto"}', 320, 360, 0.4,
+                     (180, 220, 255), centrado=True)
+        ui.texto(frame, 'R  repetir      1 2 3  cancion      M  tocar libre', 320, 400, 0.4, ui.GRIS, centrado=True)

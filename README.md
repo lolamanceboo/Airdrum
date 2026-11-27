@@ -118,6 +118,7 @@ AirDrum/
     ├── deteccion.py             # MOG2 + color HSV + morfología
     ├── kalman.py                # tracker de Kalman y asociación de detecciones
     ├── particulas.py            # filtro de partículas (extra)
+    ├── interfaz.py              # piezas de dibujo comunes (barra superior, paneles, etiquetas)
     ├── tarjetas.py              # dibujo de las tarjetas de partitura y PDF
     ├── desbloqueo.py            # lectura de tarjetas (SIFT + Hough) y decodificador con memoria
     ├── bateria.py               # golpes, sonido y dibujo de la batería

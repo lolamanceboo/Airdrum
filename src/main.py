@@ -26,7 +26,8 @@ from deteccion import Detector
 from kalman import TrackerKalman, actualizar_trackers
 from particulas import TrackerParticulas
 from desbloqueo import Desbloqueo, tocar_melodia
-from bateria import Bateria, dibujar_baqueta, BLANCO, AA
+from bateria import Bateria, dibujar_baqueta, AA
+import interfaz as ui
 from ritmo import Ritmo
 
 
@@ -80,8 +81,8 @@ while True:
         else:
             posiciones.append(t.estado())     # (x, y, vx, vy)
 
-    # 2.3 MÁQUINA DE ESTADOS: bloqueado o desbloqueado
-    # Si está desbloqueado -> cada baqueta visible puede golpear y dibujamos la batería.
+    # 2.3 MÁQUINA DE ESTADOS: bloqueado o desbloqueado (solo la lógica; el dibujo va todo junto en 2.4)
+    # Si está desbloqueado -> cada baqueta visible puede golpear.
     # En el modo ritmo, además, cada golpe se lo pasamos al minijuego para que lo puntúe
     if desbloqueo.abierto:
         for i, pos in enumerate(posiciones):
@@ -91,46 +92,50 @@ while True:
                     ritmo.golpe(golpe)
         if modo_ritmo:
             ritmo.actualizar(bateria)
-        bateria.dibujar(frame)
-        if modo_ritmo:
-            ritmo.dibujar(frame)
     # Si está bloqueado -> la batería ni se dibuja ni suena: buscamos tarjetas en el frame (SIFT + Hough).
     # Va ANTES de dibujar nada encima, para que SIFT vea la imagen limpia
-    else:
-        if desbloqueo.actualizar(frame):
-            melodia = tocar_melodia(desbloqueo.melodia)   # acaba de desbloquearse: AirDrum toca la melodía de las tarjetas
-    desbloqueo.dibujar(frame)                     # SIEMPRE: también pinta el recuadro de ACCESO CONCEDIDO
+    elif desbloqueo.actualizar(frame):
+        melodia = tocar_melodia(desbloqueo.melodia)   # acaba de desbloquearse: AirDrum toca la melodía de las tarjetas
 
     # 2.4 SALIDA DE VÍDEO
-    # Bounding box de cada bola detectada
+    # Todo lo de arriba trabaja con la imagen de 640x480 (la de la calibración). Para DIBUJAR usamos una copia al
+    # doble (1280x960): a pantalla completa la imagen se agranda, y si dibujáramos a 640x480 las líneas y el texto
+    # se agrandarían con ella y se verían pixelados. Dibujando sobre la vista grande salen nítidos.
+    # Las funciones de dibujo reciben coordenadas de 640x480 y las escalan solas (ver interfaz.py)
+    vista = cv2.resize(frame, None, fx=config.ESCALA_VISTA, fy=config.ESCALA_VISTA, interpolation=cv2.INTER_LINEAR)
+    e = config.ESCALA_VISTA
+    if desbloqueo.abierto:
+        bateria.dibujar(vista)
+        if modo_ritmo:
+            ritmo.dibujar(vista)
+    desbloqueo.dibujar(vista)
+
+    # Bounding box de cada bola detectada (fina, para no tapar)
     for b in bolas:
         x, y, w, h = b['caja']
-        cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0), 1, AA)
+        cv2.rectangle(vista, (int(x * e), int(y * e)), (int((x + w) * e), int((y + h) * e)), (80, 230, 0), 1, AA)
 
     # Baquetas: partículas (si se usan), estela, punta y flecha de velocidad.
     # Se dibujan DESPUÉS de la batería para que queden por encima
     for i, pos in enumerate(posiciones):
         if pos is None or (modo_ritmo and ritmo.terminado):     # en la pantalla final del ritmo no tapamos el texto
             continue
-        # Con partículas dibujamos cada una como un punto amarillo: se ve la nube de hipótesis,
+        # Con partículas dibujamos cada una como un punto: se ve la nube de hipótesis,
         # que se concentra cuando la bola se ve y se dispersa cuando se pierde
         if usar_particulas:
             for px, py in trackers[i].p[:, :2]:       # columnas x e y de las 300 partículas
-                cv2.circle(frame, (int(px), int(py)), 1, (0, 255, 255), -1)
+                cv2.circle(vista, (int(px * e), int(py * e)), 2, (230, 90, 230), -1)
         estelas[i].append(pos[:2])
-        dibujar_baqueta(frame, estelas[i], *pos)
+        dibujar_baqueta(vista, estelas[i], *pos)
 
-    # FPS (contamos frames y cada segundo dividimos entre el tiempo) y tracker que estamos usando.
-    # 'Particulas' sin tilde: las fuentes de putText solo dibujan ASCII
+    # Barra superior: tracker, FPS (contamos frames y cada segundo dividimos entre el tiempo) y estado
     frames += 1
     if time.time() - t0 >= 1:
         fps, frames, t0 = frames / (time.time() - t0), 0, time.time()
-    nombre = 'Particulas' if usar_particulas else 'Kalman'
-    cv2.putText(frame, f'FPS: {fps:.0f}   {nombre}', (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, BLANCO, 2, AA)
-    if time.time() < aviso_hasta:     # aviso si se pulsa m estando bloqueado (borde negro + texto naranja)
-        cv2.putText(frame, 'Desbloquea primero para el modo ritmo', (90, 240), cv2.FONT_HERSHEY_DUPLEX, 0.8, (0, 0, 0), 4, AA)
-        cv2.putText(frame, 'Desbloquea primero para el modo ritmo', (90, 240), cv2.FONT_HERSHEY_DUPLEX, 0.8, (0, 200, 255), 2, AA)
-    mostrar('AirDrum', frame)
+    ui.barra_superior(vista, fps, 'particulas' if usar_particulas else 'kalman', desbloqueo.abierto, modo_ritmo)
+    if time.time() < aviso_hasta:     # aviso si se pulsa m estando bloqueado
+        ui.aviso(vista, 'Desbloquea primero para el modo ritmo')
+    mostrar('AirDrum', vista)
 
     # DEBUG (tecla d): máscara de color | máscara de MOG2 | máscara final, con la zona de cada instrumento.
     # Sirve para ver por qué se pierde la bola en un sitio: si falla la de color, es la luz o el desenfoque

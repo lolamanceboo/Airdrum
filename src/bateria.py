@@ -104,31 +104,35 @@ class Bateria:
     def dibujar(self, frame):
         """
         Batería de cristal blanca. Solo el instrumento que acaba de sonar brilla en neón de su color.
+        frame puede ser la imagen de 640x480 o la VISTA agrandada (main.py dibuja al doble para que se vea nítido):
+        las funciones de dibujo escalan las coordenadas solas.
         """
         ahora = time.time()
         golpeados = [ahora - t < config.TIEMPO_ILUMINADO for t in self.ultimo_golpe_instrumento]   # True si sonó hace menos de 0,2 s
 
         # 4.1 CRISTAL: OpenCV no dibuja con transparencia, así que dibujamos los instrumentos rellenos en una copia
         #     y la mezclamos con el frame: resultado = 0.15·copia + 0.85·frame -> semitransparente, se nos sigue viendo detrás
+        #     Solo hace falta en la franja de abajo, donde están los instrumentos (desde y = 250): menos píxeles que mezclar
+        y0 = int(250 * frame.shape[1] / config.ANCHO)
+        abajo = frame[y0:]                                   # vista de la franja (cambiarla cambia frame)
         capa = frame.copy()
         for ins in config.INSTRUMENTOS:
             dibujar_instrumento(capa, ins, BLANCO, 1, BLANCO)
-        cv2.addWeighted(capa, 0.15, frame, 0.85, 0, frame)
+        cv2.addWeighted(capa[y0:], 0.15, abajo, 0.85, 0, abajo)
         for ins, golpeado in zip(config.INSTRUMENTOS, golpeados):
             if not golpeado:
                 dibujar_instrumento(frame, ins, (235, 235, 235), 1, None)    # contornos finos y detalles de los que no suenan
 
         # 4.2 NEÓN solo en los golpeados (si no hay ninguno, no gastamos tiempo)
         if any(golpeados):
-            # Halo: en una imagen negra dibujamos los golpeados con líneas gordas de su color...
-            brillo = np.zeros_like(frame)
+            # Halo: en una imagen negra PEQUEÑA (320x240, la mitad de 640x480) dibujamos los golpeados con líneas
+            # gordas de su color (dibujar_instrumento escala solo las medidas al tamaño de la imagen)...
+            pequeno = np.zeros((config.ALTO // 2, config.ANCHO // 2, 3), np.uint8)
             for ins, golpeado in zip(config.INSTRUMENTOS, golpeados):
                 if golpeado:
-                    dibujar_instrumento(brillo, ins, ins['color'], 8, ins['color'])
-            # ...y lo difuminamos con un filtro gaussiano (σ = 4; (0, 0) = el tamaño del kernel sale de σ).
-            # Truco: lo hacemos a MITAD de tamaño (4 veces menos píxeles) y volvemos a agrandar. Como ya es borroso
-            # no se nota, y no perdemos FPS
-            pequeno = cv2.resize(brillo, None, fx=0.5, fy=0.5)
+                    dibujar_instrumento(pequeno, ins, ins['color'], 8, ins['color'])
+            # ...lo difuminamos con un filtro gaussiano (σ = 4; (0, 0) = el tamaño del kernel sale de σ) y lo agrandamos
+            # al tamaño de frame. Truco: como el halo es borroso, hacerlo en pequeño no se nota y es mucho más rápido
             pequeno = cv2.GaussianBlur(pequeno, (0, 0), 4)
             brillo = cv2.resize(pequeno, (frame.shape[1], frame.shape[0]))
             cv2.add(frame, brillo, frame)       # SUMAR = la luz se acumula; cv2.add satura en 255 (no vuelve a 0 como uint8)
@@ -148,7 +152,16 @@ def dibujar_instrumento(img, ins, color, grosor, relleno):
     """
     Dibuja un instrumento con un color y un grosor. relleno = color del relleno, o None para no rellenar
     (sin relleno se dibujan además los detalles finos).
+    Las medidas de config están en el sistema de 640x480: las multiplicamos por e (1 en 640x480, 2 en la vista).
     """
+    e = img.shape[1] / config.ANCHO
+    def P(x, y):                            # punto escalado
+        return int(round(x * e)), int(round(y * e))
+    def L(a, b):                            # semiejes escalados
+        return int(round(a * e)), int(round(b * e))
+    def G(g):                               # grosor escalado
+        return max(1, int(round(g * e)))
+
     cx, cy = ins['centro']
     a, b = ins['ancho'], ins['alto']        # semiejes de la elipse del parche
 
@@ -156,45 +169,49 @@ def dibujar_instrumento(img, ins, color, grosor, relleno):
     if ins['tipo'] == 'tambor':
         h = ins['cuerpo']                   # altura del cuerpo del tambor
         if relleno is not None:
-            cv2.rectangle(img, (cx - a, cy), (cx + a, cy + h), relleno, -1)
-            cv2.ellipse(img, (cx, cy + h), (a, b), 0, 0, 180, relleno, -1, AA)
-            cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, relleno, -1, AA)
-        cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, color, grosor, AA)          # aro de arriba
-        cv2.ellipse(img, (cx, cy + h), (a, b), 0, 0, 180, color, grosor, AA)      # aro de abajo (solo la mitad de delante)
-        cv2.line(img, (cx - a, cy), (cx - a, cy + h), color, grosor, AA)          # laterales
-        cv2.line(img, (cx + a, cy), (cx + a, cy + h), color, grosor, AA)
+            cv2.rectangle(img, P(cx - a, cy), P(cx + a, cy + h), relleno, -1)
+            cv2.ellipse(img, P(cx, cy + h), L(a, b), 0, 0, 180, relleno, -1, AA)
+            cv2.ellipse(img, P(cx, cy), L(a, b), 0, 0, 360, relleno, -1, AA)
+        cv2.ellipse(img, P(cx, cy), L(a, b), 0, 0, 360, color, G(grosor), AA)          # aro de arriba
+        cv2.ellipse(img, P(cx, cy + h), L(a, b), 0, 0, 180, color, G(grosor), AA)      # aro de abajo (solo la mitad de delante)
+        cv2.line(img, P(cx - a, cy), P(cx - a, cy + h), color, G(grosor), AA)          # laterales
+        cv2.line(img, P(cx + a, cy), P(cx + a, cy + h), color, G(grosor), AA)
         if relleno is None:   # detalles finos: parche y varillas de tensión
-            cv2.ellipse(img, (cx, cy), (a - 6, b - 4), 0, 0, 360, color, 1, AA)
+            cv2.ellipse(img, P(cx, cy), L(a - 6, b - 4), 0, 0, 360, color, G(0.8), AA)
             for k in (-0.6, 0.0, 0.6):
-                y = cy + int(b * np.sqrt(1 - k * k))     # ecuación de la elipse: la varilla empieza justo en la curva del aro
-                cv2.line(img, (cx + int(k * a), y + 5), (cx + int(k * a), y + h - 5), color, 1, AA)
+                y = cy + b * np.sqrt(1 - k * k)          # ecuación de la elipse: la varilla empieza justo en la curva del aro
+                cv2.line(img, P(cx + k * a, y + 5), P(cx + k * a, y + h - 5), color, G(0.8), AA)
 
     # 5.2 PLATILLO Y CHARLES: elipse plana + soporte vertical hasta abajo
     else:
-        cv2.line(img, (cx, cy + b), (cx, img.shape[0]), color, max(1, grosor // 2), AA)   # soporte
+        cv2.line(img, P(cx, cy + b), (int(round(cx * e)), img.shape[0]), color, G(max(1, grosor / 2)), AA)   # soporte
         if ins['tipo'] == 'charles':   # el charles son dos platillos: dibujamos también el de abajo
-            cv2.ellipse(img, (cx, cy + 8), (a, b), 0, 0, 180, color, grosor, AA)
+            cv2.ellipse(img, P(cx, cy + 8), L(a, b), 0, 0, 180, color, G(grosor), AA)
         if relleno is not None:
-            cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, relleno, -1, AA)
-        cv2.ellipse(img, (cx, cy), (a, b), 0, 0, 360, color, grosor, AA)
+            cv2.ellipse(img, P(cx, cy), L(a, b), 0, 0, 360, relleno, -1, AA)
+        cv2.ellipse(img, P(cx, cy), L(a, b), 0, 0, 360, color, G(grosor), AA)
         if relleno is None:   # surco y campana del centro
-            cv2.ellipse(img, (cx, cy), (a * 2 // 3, b * 2 // 3), 0, 0, 360, color, 1, AA)
-            cv2.ellipse(img, (cx, cy - 2), (a // 7, b // 3), 0, 0, 360, color, 1, AA)
+            cv2.ellipse(img, P(cx, cy), L(a * 2 / 3, b * 2 / 3), 0, 0, 360, color, G(0.8), AA)
+            cv2.ellipse(img, P(cx, cy - 2), L(a / 7, b / 3), 0, 0, 360, color, G(0.8), AA)
 
 
 def dibujar_baqueta(frame, estela, x, y, vx, vy):
     """
-    Estela de las últimas posiciones, punta roja con aro verde y flecha de velocidad.
+    Estela de las últimas posiciones (una línea que se hace más gruesa hacia la punta), punta y flecha de velocidad.
     """
-    for k, (px, py) in enumerate(estela):              # las más viejas (k pequeño), más pequeñas -> cola que se desvanece
-        cv2.circle(frame, (int(px), int(py)), 1 + k // 3, (180, 130, 255), -1, AA)
-    cv2.circle(frame, (int(x), int(y)), 11, (0, 255, 0), 2, AA)
-    cv2.circle(frame, (int(x), int(y)), 6, (0, 0, 255), -1, AA)
-    cv2.circle(frame, (int(x), int(y)), 2, BLANCO, -1, AA)
+    e = frame.shape[1] / config.ANCHO
+    def P(px, py):
+        return int(round(px * e)), int(round(py * e))
+    puntos = list(estela)
+    for k in range(1, len(puntos)):                    # las más viejas (k pequeño), más finas y oscuras -> se desvanece
+        f = k / len(puntos)
+        cv2.line(frame, P(*puntos[k - 1]), P(*puntos[k]), (int(255 * f), int(200 * f), int(80 * f)),
+                 max(1, int(round(4 * f * e))), AA)
     # Flecha solo si se mueve a más de 2 px/frame: comparamos con 4 = 2² para no calcular la raíz
     if vx * vx + vy * vy > 4:
-        punta = (int(x + 3 * vx), int(y + 3 * vy))      # x3 para que se vea bien
-        cv2.arrowedLine(frame, (int(x), int(y)), punta, (0, 255, 0), 2, AA, tipLength=0.3)
+        cv2.arrowedLine(frame, P(x, y), P(x + 3 * vx, y + 3 * vy), BLANCO, max(1, int(1.5 * e)), AA, tipLength=0.25)   # x3 para que se vea
+    cv2.circle(frame, P(x, y), int(10 * e), BLANCO, max(1, int(2 * e)), AA)     # aro blanco
+    cv2.circle(frame, P(x, y), int(5 * e), (80, 230, 0), -1, AA)                # punto verde (la bola)
 
 
 # PRUEBA: python bateria.py
