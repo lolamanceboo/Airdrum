@@ -13,6 +13,20 @@ PANTALLA_COMPLETA = True     # False = ventana normal (se puede agrandar arrastr
 # Ruta a la calibración, relativa a esta carpeta (src/ -> ../calibracion/calibracion.npz)
 RUTA_CALIBRACION = os.path.join(os.path.dirname(__file__), '..', 'calibracion', 'calibracion.npz')
 
+# ---------- Detección de las bolas de las baquetas ----------
+# Color de las bolas en HSV (en OpenCV H va de 0 a 180). Es una lista de rangos (bajo, alto):
+# el verde fosforito cabe en un solo rango; el rojo necesitaría dos porque está en los dos extremos del tono.
+RANGOS_COLOR = [((35, 100, 100), (85, 255, 255))]        # verde fosforito
+# RANGOS_COLOR = [((0, 120, 70), (10, 255, 255)),        # rojo (por si volvemos a él)
+#                 ((170, 120, 70), (180, 255, 255))]
+
+# MOG2 (sustracción de fondo)
+MOG2_HISTORY = 500          # cuántos frames recuerda para construir el fondo
+MOG2_VAR_THRESHOLD = 16     # cuánto se puede alejar un píxel del fondo y seguir siendo fondo
+
+TAM_KERNEL = 5              # tamaño del kernel de apertura y cierre
+AREA_MINIMA = 30            # manchas más pequeñas (en píxeles) se ignoran: son ruido
+
 # ---------- Tracker de Kalman ----------
 # Q (ruido de proceso): cuánto nos fiamos del modelo de velocidad constante.
 #   Más grande -> sigue mejor los cambios bruscos (el golpe), pero tiembla más.
@@ -43,3 +57,39 @@ VEL_GOLPE = 4.0
 VEL_MAXIMA = 20.0           # velocidad con la que el golpe suena al volumen máximo
 TIEMPO_ENTRE_GOLPES = 0.12  # segundos mínimos entre dos golpes del mismo palo (evita dobles)
 TIEMPO_ILUMINADO = 0.2      # segundos que brilla el instrumento golpeado
+
+# ---------- Desbloqueo ----------
+# Choque = las dos bolas por encima de Y_CHOQUE y a menos de DIST_CHOQUE píxeles.
+# Zona del choque según la x: 'I' izquierda, 'C' centro, 'D' derecha (tercios de la imagen).
+CONTRASENA = ['I', 'C', 'D', 'C']
+Y_CHOQUE = 160           # línea de "por encima de la cabeza"
+DIST_CHOQUE = 50         # bolas más cerca que esto = choque
+DIST_SEPARAR = 90        # tienen que separarse más que esto antes del siguiente choque
+TIEMPO_RESET = 4.0       # segundos sin choques -> se borra lo que llevamos
+TIEMPO_BLOQUEO = 3.0     # segundos bloqueado tras fallar la contraseña
+
+# ---------- Filtro de partículas (extra) ----------
+N_PARTICULAS = 300
+P_RUIDO_POS = 3.0        # ruido (px) que se suma a la posición de cada partícula al predecir
+P_RUIDO_VEL = 5.0        # ruido (px/frame) que se suma a la velocidad al predecir
+P_SIGMA_MEDIDA = 10.0    # cuánto nos fiamos de la detección: peso = exp(-d² / (2·sigma²))
+
+# ---------- Modo ritmo (minijuego tipo Guitar Hero, tecla m) ----------
+# Cada canción: nombre, tempo (bpm = tiempos por minuto), un patrón de 4 tiempos que se repite 'vueltas' veces
+# y un final. Cada golpe es (tiempo dentro del compás, instrumento). 0, 1, 2, 3 = los 4 tiempos; 0.5 = medio tiempo.
+CANCIONES = [
+    {'nombre': 'Pum pum clap', 'bpm': 81, 'vueltas': 8,
+     'patron': [(0, 'Tom 2'), (1, 'Tom 2'), (2, 'Caja')],
+     'final': [(0, 'Tom 2'), (1, 'Tom 2'), (2, 'Caja'), (3, 'Platillo')]},
+    {'nombre': 'Rock basico', 'bpm': 70, 'vueltas': 6,
+     'patron': [(0, 'Charles'), (1, 'Caja'), (2, 'Charles'), (3, 'Caja')],
+     'final': [(0, 'Tom 1'), (1, 'Tom 2'), (2, 'Caja'), (3, 'Platillo')]},
+    {'nombre': 'Redoble', 'bpm': 65, 'vueltas': 6,
+     'patron': [(0, 'Tom 1'), (1, 'Tom 2'), (2, 'Caja'), (3, 'Charles')],
+     'final': [(0, 'Tom 1'), (0.5, 'Tom 2'), (1, 'Caja'), (2, 'Platillo')]},
+]
+TIEMPOS_CUENTA = 4          # tiempos de cuenta atrás antes de empezar (tic, tic, tic, tic)
+ANTICIPACION = 1.3          # segundos que se ve el anillo cerrándose antes de cada golpe
+VENTANA_PERFECTO = 0.10     # golpe a menos de 0,10 s del momento justo -> PERFECTO (100 puntos)
+VENTANA_BIEN = 0.25         # a menos de 0,25 s -> BIEN (50 puntos); más -> FALLO
+VOLUMEN_BASE = 0.35         # volumen de la música de fondo (0-1)
