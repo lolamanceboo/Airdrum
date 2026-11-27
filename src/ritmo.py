@@ -4,12 +4,14 @@ OBJETIVO
 Minijuego de ritmo (tipo Guitar Hero) para AirDrum: suena una música de fondo y los tambores se van
 encendiendo al ritmo de la canción. Hay que golpear cada tambor justo cuando le toca.
 
-    Aviso:  un anillo del color del tambor se va cerrando sobre él; cuando llega al borde, toca golpear
+    Aviso:  el tambor que toca se enciende en neón de su color un poco antes de su momento (ENCENDIDO_ANTES)
+            y sigue encendido hasta que lo golpeas o se pasa el tiempo
     Golpe:  lo detecta bateria.py igual que siempre (la bola atraviesa el parche hacia abajo)
     Nota:   PERFECTO (menos de 0,10 s de diferencia) = 100 puntos | BIEN (menos de 0,25 s) = 50 | FALLO = 0
     Combo:  golpes seguidos sin fallar
 
-La canción es una lista de golpes (tiempo, instrumento) en config.CANCIONES. Para pasar de "tiempos" a segundos:
+La canción es una lista de compases, y cada compás una lista de golpes (tiempo, instrumento), en config.CANCIONES.
+Para pasar de "tiempos" a segundos:
     segundos por tiempo = 60 / bpm
 """
 
@@ -83,14 +85,13 @@ class Ritmo:
         datos = config.CANCIONES[self.cancion]
         self.parar()
         self.spt = 60 / datos['bpm']                                    # segundos por tiempo
-        self.base = crear_base(datos['bpm'], datos['vueltas'] + 1)
+        self.base = crear_base(datos['bpm'], len(datos['compases']))
         self.base.set_volume(config.VOLUMEN_BASE)
         self.base.play()
         self.inicio = time.time() + config.TIEMPOS_CUENTA * self.spt   # instante del primer tiempo de la canción
 
-        # Lista de notas: cada golpe del patrón en cada vuelta, y el final (en segundos desde el inicio)
-        golpes = [(4 * v + t, ins) for v in range(datos['vueltas']) for t, ins in datos['patron']]
-        golpes += [(4 * datos['vueltas'] + t, ins) for t, ins in datos['final']]
+        # Lista de notas: cada golpe de cada compás, pasado a tiempos desde el principio (compás c, tiempo t -> 4c + t)
+        golpes = [(4 * c + t, ins) for c, compas in enumerate(datos['compases']) for t, ins in compas]
         self.notas = [{'t': self.inicio + t * self.spt, 'ins': NOMBRES.index(ins), 'estado': None}
                       for t, ins in golpes]
         self.puntos, self.combo, self.combo_max = 0, 0, 0
@@ -141,8 +142,8 @@ class Ritmo:
                 n['estado'] = 'fallo'
                 self.combo = 0
                 self.mensaje('FALLO', (60, 60, 255), n['ins'])
-            if n['estado'] is None and abs(n['t'] - ahora) < 0.08:
-                bateria.ultimo_golpe_instrumento[n['ins']] = ahora             # el tambor se enciende en su momento
+            if n['estado'] is None and n['t'] - config.ENCENDIDO_ANTES <= ahora:
+                bateria.ultimo_golpe_instrumento[n['ins']] = ahora             # el tambor que toca se queda encendido
         if ahora > self.notas[-1]['t'] + 1.5:
             self.terminado = True
             nombre = config.CANCIONES[self.cancion]['nombre']
@@ -155,16 +156,6 @@ class Ritmo:
         ahora = time.time()
         datos = config.CANCIONES[self.cancion]
         nombre = datos['nombre']
-
-        # Anillos que se cierran sobre el tambor: llegan a su borde justo cuando hay que golpear
-        for n in self.notas:
-            falta = n['t'] - ahora
-            if n['estado'] is None and 0 < falta <= config.ANTICIPACION:
-                ins = config.INSTRUMENTOS[n['ins']]
-                escala = 1 + 1.2 * falta / config.ANTICIPACION
-                grosor = 2 + int(3 * (1 - falta / config.ANTICIPACION))
-                ejes = (int(ins['ancho'] * escala), int((ins['alto'] + 12) * escala))
-                cv2.ellipse(frame, ins['centro'], ejes, 0, 0, 360, ins['color'], grosor, AA)
 
         # Mensajes PERFECTO / BIEN / FALLO que suben y desaparecen
         for texto, color, x, y, t in self.textos:
