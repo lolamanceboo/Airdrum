@@ -11,10 +11,13 @@ encendiendo al ritmo de la canción. Hay que golpear cada tambor justo cuando le
     Combo:  golpes seguidos sin fallar
 
 La canción es una lista de compases, y cada compás una lista de golpes (tiempo, instrumento), en config.CANCIONES.
+De fondo suena esa misma canción (los golpes guía, más bajitos) con un bajo que marca los tiempos.
 Para pasar de "tiempos" a segundos:
     segundos por tiempo = 60 / bpm
 """
 
+import os
+import wave
 import time
 import cv2
 import numpy as np
@@ -26,12 +29,11 @@ SR = 44100                         # muestras por segundo del sonido (igual que 
 NOMBRES = [ins['nombre'] for ins in config.INSTRUMENTOS]
 
 
-# ---------- Música de fondo (composición propia, generada con NumPy) ----------
-# Acordes La menor - Fa - Do - Sol, uno por compás: bajo en cada tiempo y un arpegio en corcheas.
-ACORDES = [(110.00, [220.00, 261.63, 329.63]),     # La menor: bajo La, notas La-Do-Mi
-           (87.31, [174.61, 220.00, 261.63]),      # Fa:       bajo Fa, notas Fa-La-Do
-           (130.81, [261.63, 329.63, 392.00]),     # Do:       bajo Do, notas Do-Mi-Sol
-           (98.00, [196.00, 246.94, 293.66])]      # Sol:      bajo Sol, notas Sol-Si-Re
+# ---------- Música de fondo (generada con NumPy) ----------
+# Es la propia canción que hay que tocar: los golpes de la batería suenan bajitos justo cuando se enciende cada
+# tambor (así se OYE lo que hay que tocar), y por debajo un bajo que marca cada tiempo para llevar el ritmo.
+# Acordes La menor - Fa - Do - Sol, uno por compás.
+BAJOS = [110.00, 87.31, 130.81, 98.00]       # La, Fa, Do, Sol (Hz)
 
 
 def tono(f, dur, caida, armonicos=(1.0, 0.3), sr=SR):
@@ -41,8 +43,18 @@ def tono(f, dur, caida, armonicos=(1.0, 0.3), sr=SR):
     return onda * np.exp(-t / caida)
 
 
-def crear_base(bpm, n_compases):
-    """Cuenta atrás (tic, tic, tic, tic) + n_compases de música. Devuelve un pygame.mixer.Sound."""
+def cargar_wav(nombre, sr):
+    """Lee un .wav de la carpeta de sonidos (44100 Hz, mono) y lo pasa a la frecuencia sr si hace falta."""
+    with wave.open(os.path.join(config.CARPETA_SONIDOS, nombre)) as w:
+        datos = np.frombuffer(w.readframes(w.getnframes()), np.int16) / 32767
+    if sr != 44100:
+        datos = np.interp(np.arange(0, len(datos), 44100 / sr), np.arange(len(datos)), datos)
+    return datos
+
+
+def crear_base(bpm, n_compases, golpes):
+    """Cuenta atrás (tic, tic, tic, tic) + la canción: golpes guía de la batería y bajo. Devuelve un pygame.mixer.Sound.
+    golpes = lista de (tiempo desde el principio de la canción, nombre del instrumento)."""
     # Generamos el sonido con el mismo formato que está usando pygame (en algunos ordenadores es estéreo o 48000 Hz)
     sr, _, canales = pygame.mixer.get_init()
     spt = 60 / bpm                                                  # segundos por tiempo
@@ -57,14 +69,12 @@ def crear_base(bpm, n_compases):
     for k in range(config.TIEMPOS_CUENTA):                          # cuenta atrás: tic agudo en cada tiempo
         poner(0.5 * tono(1500, 0.05, 0.015, sr=sr), k * spt)
     inicio = config.TIEMPOS_CUENTA * spt
-    for c in range(n_compases):
-        bajo, notas = ACORDES[c % 4]
+    for c in range(n_compases):                                     # bajo: una nota en cada tiempo
         for tiempo in range(4):
-            t0 = inicio + (4 * c + tiempo) * spt
-            poner(0.6 * tono(bajo, spt, 0.35, (1.0, 0.5, 0.2), sr), t0)                    # bajo
-            for media in range(2):                                                     # arpegio en corcheas
-                nota = notas[(2 * tiempo + media) % 3] * 2
-                poner(0.25 * tono(nota, spt / 2, 0.12, (1.0, 0.2), sr), t0 + media * spt / 2)
+            poner(0.35 * tono(BAJOS[c % 4], spt, 0.25, (1.0, 0.5, 0.2), sr), inicio + (4 * c + tiempo) * spt)
+    sonidos = {ins['nombre']: cargar_wav(ins['sonido'], sr) for ins in config.INSTRUMENTOS}
+    for tiempo, nombre in golpes:                                   # golpes guía: lo que hay que tocar
+        poner(config.VOLUMEN_GUIA * sonidos[nombre], inicio + tiempo * spt)
     audio = audio / np.max(np.abs(audio)) * 0.8
     muestras = np.repeat((audio * 32767).astype(np.int16), canales)    # si es estéreo, la misma muestra en los dos canales
     return pygame.mixer.Sound(buffer=muestras.tobytes())
@@ -85,13 +95,12 @@ class Ritmo:
         datos = config.CANCIONES[self.cancion]
         self.parar()
         self.spt = 60 / datos['bpm']                                    # segundos por tiempo
-        self.base = crear_base(datos['bpm'], len(datos['compases']))
+        # Lista de golpes: cada golpe de cada compás, pasado a tiempos desde el principio (compás c, tiempo t -> 4c + t)
+        golpes = [(4 * c + t, ins) for c, compas in enumerate(datos['compases']) for t, ins in compas]
+        self.base = crear_base(datos['bpm'], len(datos['compases']), golpes)
         self.base.set_volume(config.VOLUMEN_BASE)
         self.base.play()
         self.inicio = time.time() + config.TIEMPOS_CUENTA * self.spt   # instante del primer tiempo de la canción
-
-        # Lista de notas: cada golpe de cada compás, pasado a tiempos desde el principio (compás c, tiempo t -> 4c + t)
-        golpes = [(4 * c + t, ins) for c, compas in enumerate(datos['compases']) for t, ins in compas]
         self.notas = [{'t': self.inicio + t * self.spt, 'ins': NOMBRES.index(ins), 'estado': None}
                       for t, ins in golpes]
         self.puntos, self.combo, self.combo_max = 0, 0, 0

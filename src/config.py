@@ -43,17 +43,14 @@ DIST_MAX_ASIGNACION = 80    # una detección solo se asigna a un tracker si est�
 # Todo en la mitad de abajo para que por arriba se puedan mover las baquetas sin que suene.
 # Se dibujan en este orden (de atrás a delante).
 INSTRUMENTOS = [
-    {'nombre': 'Platillo', 'tipo': 'platillo', 'centro': (115, 290), 'ancho': 48, 'alto': 15, 'color': (0, 230, 255), 'sonido': 'platillo.wav'},
-    {'nombre': 'Charles',  'tipo': 'charles',  'centro': (525, 290), 'ancho': 48, 'alto': 14, 'color': (255, 230, 0), 'sonido': 'charles.wav'},
-    {'nombre': 'Tom 1',    'tipo': 'tambor',   'centro': (218, 335), 'ancho': 48, 'alto': 13, 'cuerpo': 45, 'color': (255, 0, 255), 'sonido': 'tom1.wav'},
-    {'nombre': 'Tom 2',    'tipo': 'tambor',   'centro': (422, 335), 'ancho': 48, 'alto': 13, 'cuerpo': 45, 'color': (0, 140, 255), 'sonido': 'tom2.wav'},
-    {'nombre': 'Caja',     'tipo': 'tambor',   'centro': (320, 385), 'ancho': 48, 'alto': 14, 'cuerpo': 45, 'color': (255, 120, 0), 'sonido': 'caja.wav'},
+    {'nombre': 'Platillo', 'tipo': 'platillo', 'centro': (140, 295), 'ancho': 62, 'alto': 18, 'color': (0, 230, 255), 'sonido': 'platillo.wav'},
+    {'nombre': 'Charles',  'tipo': 'charles',  'centro': (500, 305), 'ancho': 62, 'alto': 16, 'color': (255, 230, 0), 'sonido': 'charles.wav'},
+    {'nombre': 'Tom 1',    'tipo': 'tambor',   'centro': (255, 335), 'ancho': 50, 'alto': 14, 'cuerpo': 48, 'color': (255, 0, 255), 'sonido': 'tom1.wav'},
+    {'nombre': 'Tom 2',    'tipo': 'tambor',   'centro': (385, 335), 'ancho': 50, 'alto': 14, 'cuerpo': 48, 'color': (0, 140, 255), 'sonido': 'tom2.wav'},
+    {'nombre': 'Caja',     'tipo': 'tambor',   'centro': (320, 410), 'ancho': 75, 'alto': 18, 'cuerpo': 45, 'color': (255, 120, 0), 'sonido': 'caja.wav'},
 ]
-# Colocados en ARCO (como una batería vista de frente) y SIN SOLAPES EN x: cada columna de la imagen es de un solo
-# instrumento. Platillo 67-163 | Tom 1 170-266 | Caja 272-368 | Tom 2 374-470 | Charles 477-573.
-# Por qué: el golpe es cruzar la línea del parche hacia abajo, así que si un instrumento tiene OTRO ENCIMA en la misma x,
-# la baqueta cruza primero la línea del de arriba, suena ese, y el antirrebote (0,12 s) impide que cuente el de abajo.
-# Antes la caja (245-395) estaba debajo de los dos toms y solo sonaba en el hueco entre ellos (305-335).
+# Simétrica respecto al centro (x = 320) y sin solapes en x entre platillo (78-202), Tom 1 (205-305),
+# Tom 2 (335-435) y charles (438-562). Antes el platillo iba de 35 a 185, pegado al borde, y se pisaba con el Tom 1.
 # Colores en BGR: amarillo, cian, magenta, naranja y azul eléctrico
 CARPETA_SONIDOS = os.path.join(os.path.dirname(__file__), '..', 'sonidos')
 
@@ -146,4 +143,5 @@ TIEMPOS_CUENTA = 4          # tiempos de cuenta atrás antes de empezar (tic, ti
 ENCENDIDO_ANTES = 0.5       # el tambor se enciende 0,5 s antes de su momento (lo que se tarda en reaccionar y bajar la baqueta)
 VENTANA_PERFECTO = 0.15     # golpe a menos de 0,15 s del momento justo -> PERFECTO (100 puntos)
 VENTANA_BIEN = 0.35         # a menos de 0,35 s -> BIEN (50 puntos); más -> FALLO
-VOLUMEN_BASE = 0.35         # volumen de la música de fondo (0-1)
+VOLUMEN_BASE = 0.6          # volumen de la música de fondo (0-1)
+VOLUMEN_GUIA = 0.6          # dentro de la música de fondo, volumen de los golpes guía (lo que hay que tocar) frente al bajo
