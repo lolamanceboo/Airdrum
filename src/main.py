@@ -31,12 +31,14 @@ detector = Detector()
 bateria = Bateria(n_baquetas=2)
 desbloqueo = Desbloqueo()
 ritmo = Ritmo()
+aviso_hasta = 0.0           # hasta cuándo se enseña el aviso de 'desbloquea primero'
 modo_ritmo = False          # False = tocar libre, True = minijuego de ritmo
 usar_particulas = False
 trackers = crear_trackers(usar_particulas)
 estelas = [deque(maxlen=12), deque(maxlen=12)]   # últimas posiciones de cada baqueta
 frames, fps, t0 = 0, 0, time.time()
 abrir_ventana('AirDrum')
+print('AirDrum con modo ritmo: desbloquea y pulsa m (con la ventana del juego seleccionada)')
 
 while True:
     frame = cam.leer()
@@ -97,6 +99,9 @@ while True:
         fps, frames, t0 = frames / (time.time() - t0), 0, time.time()
     nombre = 'Particulas' if usar_particulas else 'Kalman'
     cv2.putText(frame, f'FPS: {fps:.0f}   {nombre}', (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, BLANCO, 2, AA)
+    if time.time() < aviso_hasta:
+        cv2.putText(frame, 'Desbloquea primero para el modo ritmo', (90, 240), cv2.FONT_HERSHEY_DUPLEX, 0.8, (0, 0, 0), 4, AA)
+        cv2.putText(frame, 'Desbloquea primero para el modo ritmo', (90, 240), cv2.FONT_HERSHEY_DUPLEX, 0.8, (0, 200, 255), 2, AA)
     mostrar('AirDrum', frame)
 
     tecla = cv2.waitKey(1) & 0xFF
@@ -105,7 +110,9 @@ while True:
     elif tecla == ord('k'):      # cambiar de tracker: empezamos de cero con el otro
         usar_particulas = not usar_particulas
         trackers = crear_trackers(usar_particulas)
-    elif tecla == ord('m') and desbloqueo.abierto:   # cambiar entre tocar libre y el modo ritmo
+    elif tecla in (ord('m'), ord('M')) and not desbloqueo.abierto:   # el modo ritmo solo se puede desbloqueado
+        aviso_hasta = time.time() + 2
+    elif tecla in (ord('m'), ord('M')):              # cambiar entre tocar libre y el modo ritmo
         modo_ritmo = not modo_ritmo
         if modo_ritmo:
             ritmo.empezar()
