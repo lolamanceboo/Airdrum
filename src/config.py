@@ -43,12 +43,14 @@ DIST_MAX_ASIGNACION = 80    # una detección solo se asigna a un tracker si est�
 # Todo en la mitad de abajo para que por arriba se puedan mover las baquetas sin que suene.
 # Se dibujan en este orden (de atrás a delante).
 INSTRUMENTOS = [
-    {'nombre': 'Platillo', 'tipo': 'platillo', 'centro': (110, 300), 'ancho': 75, 'alto': 20, 'color': (0, 230, 255), 'sonido': 'platillo.wav'},
-    {'nombre': 'Charles',  'tipo': 'charles',  'centro': (530, 310), 'ancho': 70, 'alto': 18, 'color': (255, 230, 0), 'sonido': 'charles.wav'},
-    {'nombre': 'Tom 1',    'tipo': 'tambor',   'centro': (240, 330), 'ancho': 58, 'alto': 16, 'cuerpo': 50, 'color': (255, 0, 255), 'sonido': 'tom1.wav'},
-    {'nombre': 'Tom 2',    'tipo': 'tambor',   'centro': (400, 330), 'ancho': 58, 'alto': 16, 'cuerpo': 50, 'color': (0, 140, 255), 'sonido': 'tom2.wav'},
-    {'nombre': 'Caja',     'tipo': 'tambor',   'centro': (320, 405), 'ancho': 78, 'alto': 18, 'cuerpo': 45, 'color': (255, 120, 0), 'sonido': 'caja.wav'},
+    {'nombre': 'Platillo', 'tipo': 'platillo', 'centro': (140, 295), 'ancho': 62, 'alto': 18, 'color': (0, 230, 255), 'sonido': 'platillo.wav'},
+    {'nombre': 'Charles',  'tipo': 'charles',  'centro': (500, 305), 'ancho': 62, 'alto': 16, 'color': (255, 230, 0), 'sonido': 'charles.wav'},
+    {'nombre': 'Tom 1',    'tipo': 'tambor',   'centro': (255, 335), 'ancho': 50, 'alto': 14, 'cuerpo': 48, 'color': (255, 0, 255), 'sonido': 'tom1.wav'},
+    {'nombre': 'Tom 2',    'tipo': 'tambor',   'centro': (385, 335), 'ancho': 50, 'alto': 14, 'cuerpo': 48, 'color': (0, 140, 255), 'sonido': 'tom2.wav'},
+    {'nombre': 'Caja',     'tipo': 'tambor',   'centro': (320, 410), 'ancho': 75, 'alto': 18, 'cuerpo': 45, 'color': (255, 120, 0), 'sonido': 'caja.wav'},
 ]
+# Simétrica respecto al centro (x = 320) y sin solapes en x entre platillo (78-202), Tom 1 (205-305),
+# Tom 2 (335-435) y charles (438-562). Antes el platillo iba de 35 a 185, pegado al borde, y se pisaba con el Tom 1.
 # Colores en BGR: amarillo, cian, magenta, naranja y azul eléctrico
 CARPETA_SONIDOS = os.path.join(os.path.dirname(__file__), '..', 'sonidos')
 
@@ -58,15 +60,39 @@ VEL_MAXIMA = 20.0           # velocidad con la que el golpe suena al volumen má
 TIEMPO_ENTRE_GOLPES = 0.12  # segundos mínimos entre dos golpes del mismo palo (evita dobles)
 TIEMPO_ILUMINADO = 0.2      # segundos que brilla el instrumento golpeado
 
-# ---------- Desbloqueo ----------
-# Choque = las dos bolas por encima de Y_CHOQUE y a menos de DIST_CHOQUE píxeles.
-# Zona del choque según la x: 'I' izquierda, 'C' centro, 'D' derecha (tercios de la imagen).
-CONTRASENA = ['I', 'C', 'D', 'C']
-Y_CHOQUE = 160           # línea de "por encima de la cabeza"
-DIST_CHOQUE = 50         # bolas más cerca que esto = choque
-DIST_SEPARAR = 90        # tienen que separarse más que esto antes del siguiente choque
-TIEMPO_RESET = 4.0       # segundos sin choques -> se borra lo que llevamos
-TIEMPO_BLOQUEO = 3.0     # segundos bloqueado tras fallar la contraseña
+# ---------- Desbloqueo: lectura de partituras ----------
+# La contraseña es un ritmo de 4 notas: hay que enseñar a la cámara las 4 tarjetas en este orden.
+# Se puede repetir instrumento (se enseña la misma tarjeta dos veces, quitándola entre medias).
+CONTRASENA = ['Caja', 'Charles', 'Tom 1', 'Caja']
+
+# Tarjeta canónica (la de tarjetas.py y la que sale al enderezar con la homografía), en píxeles
+TARJETA_ANCHO, TARJETA_ALTO = 840, 594
+PENTAGRAMA_Y_ABAJO = 420     # y de la línea de abajo del pentagrama
+SEPARACION_LINEAS = 40       # distancia entre dos líneas seguidas
+NOTA_X = 470                 # x del centro de la nota
+
+# Altura de la nota de cada instrumento, en medios espacios desde la línea de abajo (como en una partitura de batería):
+#   caja = 3er espacio (5), tom 2 = 4ª línea (6), tom 1 = 4º espacio (7), charles = encima del pentagrama (9),
+#   platillo = en una línea adicional por encima (10). Los platillos llevan cabeza ✕ y los tambores cabeza rellena
+#   (como en las partituras reales; el programa solo usa la altura).
+POSICIONES = {'Caja': 5, 'Tom 2': 6, 'Tom 1': 7, 'Charles': 9, 'Platillo': 10}
+
+# SIFT (reconocer la tarjeta y su homografía)
+SIFT_ESCALA = 0.5            # SIFT se pasa sobre el frame a la mitad de tamaño: ~4 veces más rápido
+SIFT_RATIO = 0.75            # test del ratio de Lowe
+SIFT_MIN_INLIERS = 15        # inliers mínimos de RANSAC para creer que hay una tarjeta
+
+# Hough (líneas del pentagrama) y cabeza de la nota
+HOUGH_UMBRAL = 80            # votos mínimos de una línea
+HOUGH_LONG_MIN = 200         # longitud mínima (px): descarta la línea adicional, la plica y los bordes de las figuras
+RADIO_MIN_NOTA = 8           # grosor mínimo (máximo de la transformada de distancia) para ser una cabeza de nota
+
+# Decodificador
+FRAMES_ESTABLE = 8           # frames seguidos leyendo la MISMA nota para aceptar la tarjeta
+FRAMES_SIN_TARJETA = 8       # frames seguidos sin ver ninguna tarjeta para dar la anterior por quitada
+TIEMPO_RESET = 10.0          # segundos sin aceptar tarjetas -> se borra lo que llevamos
+TIEMPO_BLOQUEO = 3.0         # segundos bloqueado tras fallar la contraseña
+INTERVALO_RITMO = 0.35       # segundos entre notas al tocar el ritmo leído al desbloquear
 
 # ---------- Filtro de partículas (extra) ----------
 N_PARTICULAS = 300

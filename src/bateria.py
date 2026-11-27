@@ -37,6 +37,7 @@ class Bateria:
         self.ultimo_golpe_instrumento = [0.0] * len(config.INSTRUMENTOS)   # cuándo sonó cada instrumento (para iluminarlo)
         self.y_anterior = [None] * n_baquetas                              # y de cada baqueta en el frame anterior (para ver si cruza el parche)
         self.ultimo_golpe_baqueta = [0.0] * n_baquetas                     # cuándo golpeó cada baqueta (para no contar golpes dobles)
+        self.pendientes = []                                               # notas del ritmo que faltan por sonar: (instante, instrumento)
 
     # 2. DETECTAR EL GOLPE
     def actualizar(self, i, x, y, vx, vy):
@@ -66,19 +67,41 @@ class Bateria:
         # Cruzar una línea es un evento que pasa una vez. Estar dentro de la elipse del instrumento duraría varios frames (sonaría
         # repetido) y, a 20 px/frame, la bola podría saltarse la elipse (16 px de alto) sin caer nunca dentro.
         # Tampoco esperamos a que la baqueta frene.
-        for k, ins in enumerate(config.INSTRUMENTOS):
-            cx, cy = ins['centro']
-            if abs(x - cx) <= ins['ancho'] and y_antes < cy <= y:
-                # 2.4 Volumen según la velocidad: vy / 20, entre 0.4 y 1
-                #     nunca más de 1 (el máximo de pygame) ni menos de 0.4 (sin esto el golpe más suave sonaría a 4/20 = 0.2)
-                volumen = max(0.4, min(1.0, vy / config.VEL_MAXIMA))
-                self.sonidos[k].set_volume(volumen)
-                self.sonidos[k].play()
-                self.ultimo_golpe_instrumento[k] = ahora      # para iluminarlo
-                self.ultimo_golpe_baqueta[i] = ahora          # para el antirrebote
-                print(f'Baqueta {i}: {ins["nombre"]} en ({x:.0f}, {y:.0f}) a {vy:.1f} px/frame')   # útil para contar golpes en los resultados
-                return k                                      # un golpe solo hace sonar UN instrumento
-        return None
+        candidatos = [k for k, ins in enumerate(config.INSTRUMENTOS)
+                      if abs(x - ins['centro'][0]) <= ins['ancho'] and y_antes < ins['centro'][1] <= y]
+        if not candidatos:
+            return None
+
+        # 2.4 Si en el mismo frame cruza dos parches (la caja está debajo de los toms y se solapan en x),
+        #     suena el que tiene la bola más CENTRADA (distancia al centro dividida entre su semieje: 0 = centro, 1 = borde).
+        #     Antes ganaba siempre el primero de la lista, aunque la bola estuviera en su borde
+        k = min(candidatos, key=lambda k: abs(x - config.INSTRUMENTOS[k]['centro'][0]) / config.INSTRUMENTOS[k]['ancho'])
+
+        # 2.5 Volumen según la velocidad: vy / 20, entre 0.4 y 1
+        #     nunca más de 1 (el máximo de pygame) ni menos de 0.4 (sin esto el golpe más suave sonaría a 4/20 = 0.2)
+        volumen = max(0.4, min(1.0, vy / config.VEL_MAXIMA))
+        self.sonar(k, volumen)
+        self.ultimo_golpe_baqueta[i] = ahora          # para el antirrebote
+        print(f'Baqueta {i}: {config.INSTRUMENTOS[k]["nombre"]} en ({x:.0f}, {y:.0f}) a {vy:.1f} px/frame')   # útil para contar golpes
+        return k                                      # un golpe solo hace sonar UN instrumento
+
+    def sonar(self, k, volumen):
+        """
+        Hace sonar el instrumento k y lo apunta para que se ilumine.
+        """
+        self.sonidos[k].set_volume(volumen)
+        self.sonidos[k].play()
+        self.ultimo_golpe_instrumento[k] = time.time()
+
+    # EXTRA: al desbloquear, AirDrum toca el ritmo que ha leído en las tarjetas
+    def tocar_ritmo(self, nombres):
+        """
+        Programa una nota cada INTERVALO_RITMO segundos. No usamos time.sleep (congelaría el vídeo):
+        guardamos cuándo tiene que sonar cada una y dibujar() las va haciendo sonar cuando llega su momento.
+        """
+        indice = {ins['nombre']: k for k, ins in enumerate(config.INSTRUMENTOS)}    # 'Caja' -> 4
+        ahora = time.time()
+        self.pendientes = [(ahora + j * config.INTERVALO_RITMO, indice[n]) for j, n in enumerate(nombres)]
 
     # 3. OLVIDAR: la baqueta i se ha perdido
     def olvidar(self, i):
@@ -94,6 +117,9 @@ class Bateria:
         Batería de cristal blanca. Solo el instrumento que acaba de sonar brilla en neón de su color.
         """
         ahora = time.time()
+        # Notas del ritmo programadas que ya toca hacer sonar
+        while self.pendientes and self.pendientes[0][0] <= ahora:
+            self.sonar(self.pendientes.pop(0)[1], 0.8)
         golpeados = [ahora - t < config.TIEMPO_ILUMINADO for t in self.ultimo_golpe_instrumento]   # True si sonó hace menos de 0,2 s
 
         # 4.1 CRISTAL: OpenCV no dibuja con transparencia, así que dibujamos los instrumentos rellenos en una copia
