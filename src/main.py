@@ -20,6 +20,7 @@ from collections import deque
 import cv2
 import numpy as np
 import config
+from canciones import CANCIONES
 from camara import Camara, abrir_ventana, mostrar
 from deteccion import Detector
 from kalman import TrackerKalman, actualizar_trackers
@@ -163,7 +164,7 @@ while True:
             ritmo.parar()
     # 1, 2, 3 -> elegir canción   r -> repetirla (en el modo ritmo)
     elif modo_ritmo and tecla in (ord('1'), ord('2'), ord('3')):
-        ritmo.empezar(min(tecla - ord('1'), len(config.CANCIONES) - 1))
+        ritmo.empezar(min(tecla - ord('1'), len(CANCIONES) - 1))
     elif modo_ritmo and tecla == ord('r'):
         ritmo.empezar()
     elif tecla == ord('b'):

@@ -104,46 +104,10 @@ P_RUIDO_VEL = 5.0        # ruido (px/frame) que se suma a la velocidad al predec
 P_SIGMA_MEDIDA = 10.0    # cuánto nos fiamos de la detección: peso = exp(-d² / (2·sigma²))
 
 # ---------- Modo ritmo (minijuego tipo Guitar Hero, tecla m) ----------
-# Cada canción: nombre, tempo (bpm = tiempos por minuto) y sus compases. Cada compás tiene 4 tiempos (0, 1, 2, 3)
-# y es una lista de golpes (tiempo dentro del compás, instrumento).
-# Las canciones van despacio y casi nunca repiten el mismo tambor dos veces seguidas, para que se vea claro
-# a cuál hay que darle y dé tiempo a mover la baqueta de un tambor a otro.
-CANCIONES = [
-    # 1) Fácil: un golpe cada 2 tiempos (1,5 s entre golpes), dando la vuelta a toda la batería
-    {'nombre': 'Vuelta a la bateria', 'bpm': 80, 'compases': [
-        [(0, 'Caja'), (2, 'Tom 1')],
-        [(0, 'Tom 2'), (2, 'Caja')],
-        [(0, 'Charles'), (2, 'Tom 1')],
-        [(0, 'Platillo'), (2, 'Caja')],
-        [(0, 'Tom 1'), (2, 'Tom 2')],
-        [(0, 'Charles'), (2, 'Caja')],
-        [(0, 'Tom 2'), (2, 'Tom 1')],
-        [(0, 'Caja'), (2, 'Platillo')],
-    ]},
-    # 2) Media: un golpe por tiempo (1 s entre golpes), ritmo de rock con charles y caja y redobles de toms
-    {'nombre': 'Rock tranquilo', 'bpm': 60, 'compases': [
-        [(0, 'Charles'), (1, 'Caja'), (2, 'Charles'), (3, 'Caja')],
-        [(0, 'Tom 1'), (1, 'Caja'), (2, 'Tom 2'), (3, 'Caja')],
-        [(0, 'Charles'), (1, 'Caja'), (2, 'Charles'), (3, 'Caja')],
-        [(0, 'Tom 1'), (1, 'Tom 2'), (2, 'Caja'), (3, 'Platillo')],
-        [(0, 'Charles'), (1, 'Caja'), (2, 'Tom 1'), (3, 'Caja')],
-        [(0, 'Tom 2'), (1, 'Caja'), (2, 'Charles'), (3, 'Caja')],
-        [(0, 'Tom 1'), (1, 'Tom 2'), (2, 'Caja'), (3, 'Platillo')],
-    ]},
-    # 3) Difícil: empieza despacio y al final mete golpes más seguidos
-    {'nombre': 'Gran final', 'bpm': 70, 'compases': [
-        [(0, 'Platillo'), (2, 'Caja')],
-        [(0, 'Charles'), (2, 'Tom 2')],
-        [(0, 'Tom 1'), (1, 'Caja'), (2, 'Tom 2'), (3, 'Caja')],
-        [(0, 'Charles'), (1, 'Caja'), (2, 'Platillo'), (3, 'Caja')],
-        [(0, 'Tom 1'), (1, 'Tom 2'), (2, 'Tom 1'), (3, 'Tom 2')],
-        [(0, 'Caja'), (1, 'Charles'), (2, 'Caja'), (3, 'Platillo')],
-        [(0, 'Tom 1'), (1, 'Tom 2'), (2, 'Caja')],
-        [(0, 'Platillo')],
-    ]},
-]
+# Las canciones (melodía, bajo y golpes) están en canciones.py
 TIEMPOS_CUENTA = 4          # tiempos de cuenta atrás antes de empezar (tic, tic, tic, tic)
 ENCENDIDO_ANTES = 0.5       # el tambor se enciende 0,5 s antes de su momento (lo que se tarda en reaccionar y bajar la baqueta)
+ANTICIPACION = 0.9          # segundos que se ve el anillo cerrándose sobre el tambor antes de cada golpe
 VENTANA_PERFECTO = 0.15     # golpe a menos de 0,15 s del momento justo -> PERFECTO (100 puntos)
 VENTANA_BIEN = 0.35         # a menos de 0,35 s -> BIEN (50 puntos); más -> FALLO
 LATENCIA = 0.10             # segundos que tarda en llegarnos un golpe (cámara del móvil + tracker). Se resta al instante
