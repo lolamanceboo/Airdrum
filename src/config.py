@@ -9,7 +9,8 @@ ANCHO, ALTO = 640, 480     # misma resolución que en la calibración
 FPS_CAMARA = 60
 ROTAR_180 = True             # True si el móvil está colocado boca abajo
 PANTALLA_COMPLETA = True     # False = ventana normal (se puede agrandar arrastrando la esquina)
-ESCALA_VISTA = 2             # se procesa a 640x480 pero se DIBUJA a 1280x960, para que la interfaz se vea nítida
+ESCALA_VISTA = 1             # 1 = se dibuja sobre la imagen de 640x480 (lo más rápido). 2 = se dibuja a 1280x960:
+                             # la interfaz se ve más nítida a pantalla completa, pero cuesta FPS. Preferimos los FPS
 
 # Ruta a la calibración, relativa a esta carpeta (src/ -> ../calibracion/calibracion.npz)
 RUTA_CALIBRACION = os.path.join(os.path.dirname(__file__), '..', 'calibracion', 'calibracion.npz')

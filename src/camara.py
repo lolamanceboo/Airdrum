@@ -83,6 +83,9 @@ def abrir_ventana(nombre):
         cv2.setWindowProperty(nombre, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
 
 
+_fondo = {}     # fondo negro de cada ventana a pantalla completa (se reutiliza entre frames)
+
+
 def mostrar(nombre, frame):
     """
     Enseña el frame. A pantalla completa lo agrandamos con la MISMA escala en x e y (para no deformarlo)
@@ -96,7 +99,11 @@ def mostrar(nombre, frame):
             #   p. ej. pantalla 1920x1080: min(1920/640, 1080/480) = min(3, 2.25) = 2.25 -> imagen de 1440x1080
             escala = min(w / frame.shape[1], h / frame.shape[0])     # shape = (alto, ancho, canales)
             grande = cv2.resize(frame, None, fx=escala, fy=escala)
-            fondo = np.zeros((h, w, 3), np.uint8)                     # fondo negro del tamaño de la pantalla
+            # Fondo negro del tamaño de la pantalla: lo creamos UNA vez y lo reutilizamos (crear una imagen de
+            # 1920x1080 en cada frame costaba ~1 ms). Solo se vuelve a crear si cambia el tamaño de la ventana
+            if _fondo.get(nombre) is None or _fondo[nombre].shape[:2] != (h, w):
+                _fondo[nombre] = np.zeros((h, w, 3), np.uint8)
+            fondo = _fondo[nombre]
             y0 = (h - grande.shape[0]) // 2                           # márgenes para dejarla centrada
             x0 = (w - grande.shape[1]) // 2
             fondo[y0:y0 + grande.shape[0], x0:x0 + grande.shape[1]] = grande    # pegamos la imagen en el centro

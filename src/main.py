@@ -98,12 +98,13 @@ while True:
         melodia = tocar_melodia(desbloqueo.melodia)   # acaba de desbloquearse: AirDrum toca la melodía de las tarjetas
 
     # 2.4 SALIDA DE VÍDEO
-    # Todo lo de arriba trabaja con la imagen de 640x480 (la de la calibración). Para DIBUJAR usamos una copia al
-    # doble (1280x960): a pantalla completa la imagen se agranda, y si dibujáramos a 640x480 las líneas y el texto
-    # se agrandarían con ella y se verían pixelados. Dibujando sobre la vista grande salen nítidos.
-    # Las funciones de dibujo reciben coordenadas de 640x480 y las escalan solas (ver interfaz.py)
-    vista = cv2.resize(frame, None, fx=config.ESCALA_VISTA, fy=config.ESCALA_VISTA, interpolation=cv2.INTER_LINEAR)
+    # Todo lo de arriba trabaja con la imagen de 640x480 (la de la calibración). Se puede DIBUJAR sobre una copia
+    # agrandada (ESCALA_VISTA = 2 -> 1280x960) para que a pantalla completa la interfaz se vea más nítida, pero
+    # cuesta FPS, así que por defecto dibujamos a 640x480. Las funciones de dibujo reciben coordenadas de 640x480
+    # y las escalan solas (ver interfaz.py), así que funcionan con cualquiera de las dos
+    # Con ESCALA_VISTA = 1 (la opción por defecto, por FPS) no hace falta copia: dibujamos directamente sobre frame
     e = config.ESCALA_VISTA
+    vista = frame if e == 1 else cv2.resize(frame, None, fx=e, fy=e, interpolation=cv2.INTER_LINEAR)
     if desbloqueo.abierto:
         bateria.dibujar(vista)
         if modo_ritmo:
