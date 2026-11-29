@@ -75,6 +75,8 @@ while True:
     posiciones = []
     for i, t in enumerate(trackers):
         if t.perdido() or t.frames_sin_ver > 3:
+            if config.DIAGNOSTICO_GOLPES and bateria.y_anterior[i] is not None and desbloqueo.abierto:
+                print(f'  BOLA PERDIDA (baqueta {i}) cerca de y = {bateria.y_anterior[i]:.0f}')
             posiciones.append(None)
             estelas[i].clear()        # para no dibujar una línea que salte cuando reaparezca
             bateria.olvidar(i)        # para que no haya un golpe falso al reaparecer

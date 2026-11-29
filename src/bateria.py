@@ -36,6 +36,7 @@ class Bateria:
         # MEMORIA entre un frame y el siguiente
         self.ultimo_golpe_instrumento = [0.0] * len(config.INSTRUMENTOS)   # cuándo sonó cada instrumento (para iluminarlo)
         self.y_anterior = [None] * n_baquetas                              # y de cada baqueta en el frame anterior (para ver si cruza el parche)
+        self.bajando = [False] * n_baquetas                                # bajaba rápido sin haber sonado (solo para el diagnóstico)
         self.ultimo_golpe_baqueta = [0.0] * n_baquetas                     # cuándo golpeó cada baqueta (para no contar golpes dobles)
 
     # 2. DETECTAR EL GOLPE
@@ -47,17 +48,28 @@ class Bateria:
         ahora = time.time()
         y_antes = self.y_anterior[i]
         self.y_anterior[i] = y        # apuntamos la y actual ANTES de cualquier return, para que siempre esté al día
+        # Diagnóstico: la baqueta bajaba rápido y se ha parado o da la vuelta sin haber sonado
+        if vy >= config.VEL_GOLPE:
+            self.bajando[i] = True
+        elif vy <= 0.5 and self.bajando[i]:
+            self.bajando[i] = False
+            if ahora - self.ultimo_golpe_baqueta[i] > 0.2:
+                diagnostico_corto(x, y)
 
         # 2.1 ¿ES UN GOLPE?
         #   - y_antes is None: primer frame de la baqueta (o se acaba de recuperar) -> no hay con qué comparar
         #   - vy < 4 px/frame: está quieta, va lenta o SUBE (en la imagen la y crece hacia abajo, así que bajar es vy > 0)
         #     -> así no suena al apoyar la baqueta despacio ni al levantarla
-        if y_antes is None or vy < config.VEL_GOLPE:
+        if y_antes is None:
+            return None
+        if vy < config.VEL_GOLPE:
+            diagnostico(i, x, y_antes, y, f'demasiado lento (vy = {vy:.1f}, hace falta {config.VEL_GOLPE:.0f})')
             return None
 
         # 2.2 ANTIRREBOTE: si esta baqueta ha golpeado hace menos de 0,12 s, no cuenta
         #     (evita que suene dos veces porque la bola oscile alrededor de la línea del parche)
         if ahora - self.ultimo_golpe_baqueta[i] < config.TIEMPO_ENTRE_GOLPES:
+            diagnostico(i, x, y_antes, y, 'antirrebote (golpeó hace menos de 0,12 s)')
             return None
 
         # 2.3 ¿HA CRUZADO EL PARCHE DE ALGÚN INSTRUMENTO? Condiciones:
@@ -69,6 +81,7 @@ class Bateria:
         candidatos = [k for k, ins in enumerate(config.INSTRUMENTOS)
                       if abs(x - ins['centro'][0]) <= ins['ancho'] and y_antes < ins['centro'][1] <= y]
         if not candidatos:
+            diagnostico(i, x, y_antes, y, None)
             return None
 
         # 2.4 Si en el mismo frame cruza dos parches (no debería pasar: en config ningún instrumento se solapa en x),
@@ -99,6 +112,7 @@ class Bateria:
         parecería que ha cruzado todos los parches de golpe -> golpe falso.
         """
         self.y_anterior[i] = None
+        self.bajando[i] = False
 
     # 4. SALIDA DE VÍDEO: la batería
     def dibujar(self, frame):
@@ -141,6 +155,40 @@ class Bateria:
                 if golpeado:
                     claro = tuple(int(c * 0.5 + 127) for c in ins['color'])
                     dibujar_instrumento(frame, ins, claro, 2, None)
+
+
+# DIAGNÓSTICO (config.DIAGNOSTICO_GOLPES = True): escribe en la consola por qué un "casi golpe" no ha sonado
+def diagnostico(i, x, y_antes, y, motivo):
+    """
+    Si la bola acaba de cruzar hacia abajo la línea de algún instrumento (o pasa a menos de 30 px de su borde)
+    y no ha sonado, dice por qué: demasiado lenta, antirrebote o fuera del instrumento (y por cuántos píxeles).
+    """
+    if not config.DIAGNOSTICO_GOLPES:
+        return
+    for ins in config.INSTRUMENTOS:
+        cx, cy = ins['centro']
+        if not (y_antes < cy <= y):
+            continue                                   # no ha cruzado la línea de este instrumento
+        fuera = abs(x - cx) - ins['ancho']             # > 0: píxeles que le faltan para estar dentro
+        if fuera > 30:
+            continue                                   # muy lejos: no intentaba darle a este
+        if fuera > 0:
+            lado = 'izquierda' if x < cx else 'derecha'
+            print(f'  NO SUENA {ins["nombre"]}: fuera por {fuera:.0f} px por la {lado} (x = {x:.0f})')
+        elif motivo:
+            print(f'  NO SUENA {ins["nombre"]}: {motivo} (x = {x:.0f})')
+
+
+def diagnostico_corto(x, y):
+    """
+    La baqueta ha dado la vuelta por encima de la línea de un instrumento (a menos de 50 px): se ha quedado corta.
+    """
+    if not config.DIAGNOSTICO_GOLPES:
+        return
+    for ins in config.INSTRUMENTOS:
+        cx, cy = ins['centro']
+        if abs(x - cx) <= ins['ancho'] + 30 and cy - 50 <= y < cy:
+            print(f'  NO SUENA {ins["nombre"]}: se ha dado la vuelta {cy - y:.0f} px ANTES de la línea (x = {x:.0f}, y = {y:.0f})')
 
 
 # 5. FUNCIONES DE DIBUJO

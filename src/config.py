@@ -63,6 +63,7 @@ CARPETA_SONIDOS = os.path.join(os.path.dirname(__file__), '..', 'sonidos')
 VEL_GOLPE = 4.0
 VEL_MAXIMA = 20.0           # velocidad con la que el golpe suena al volumen máximo
 TIEMPO_ENTRE_GOLPES = 0.12  # segundos mínimos entre dos golpes del mismo palo (evita dobles)
+DIAGNOSTICO_GOLPES = True   # True: escribe en la consola por qué un "casi golpe" no ha sonado (para ajustar). Luego False
 TIEMPO_ILUMINADO = 0.2      # segundos que brilla el instrumento golpeado
 
 # ---------- Desbloqueo: lectura de partituras ----------
