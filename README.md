@@ -84,7 +84,7 @@ Si no se abre el móvil, cambia `FUENTE` en `src/config.py` (`0`, `1` o `2`).
 | `r` | Bloqueado: borrar las tarjetas que se llevan · Modo ritmo: repetir la canción |
 | `d` | Ver las máscaras de detección (color, MOG2 y final) con la zona de cada instrumento |
 | `m` | Cambiar entre tocar libre y el modo ritmo (solo desbloqueado) |
-| `1`, `2`, `3` | Modo ritmo: elegir canción |
+| `1`, `2`, `3`, `4` | Modo ritmo: elegir canción |
 
 **Contraseña por defecto:** Do → Mi → Sol → La (`CONTRASENA` en `config.py`).
 
@@ -107,6 +107,7 @@ Con AirDrum desbloqueado, pulsa `m` (con la ventana del juego seleccionada). Hay
 | `1` | *En la gruta del rey de la montaña* (Grieg, 1875) | Fácil: un golpe cada 2 tiempos |
 | `2` | *Korobeiniki* (popular rusa, 1861; la de Tetris) | Media: ritmo de rock con charles, caja y toms |
 | `3` | *Can-Can* (Offenbach, 1858) | Difícil: un golpe en cada tiempo y más rápido |
+| `4` | *Cumpleaños feliz* (Hill, 1893) | Fácil: vals (compás de 3 tiempos) |
 
 Las canciones están en `src/canciones.py`: cada una tiene su melodía, su bajo y los golpes que hay que tocar, compás a compás, así que se pueden añadir más. Si al acabar la pantalla final dice que los golpes llegan de media tarde o pronto, se ajusta `LATENCIA` en `config.py`.
 
@@ -162,4 +163,4 @@ Vídeo de demostración: *(enlace pendiente)*
 ## Autoras
 
 - Jimena Zubizarreta Gómez 
-- Lola Mancebo Olivares
+- Lola Mancebo Olivares

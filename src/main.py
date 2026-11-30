@@ -11,7 +11,7 @@ AirDrum completo: junta todas las piezas en el bucle principal.
 
 Teclas: q = salir   k = cambiar entre Kalman y filtro de partículas   b = volver a bloquear
         r = borrar las tarjetas que llevamos (bloqueado) / repetir la canción (modo ritmo)
-        m = tocar libre / modo ritmo   1, 2, 3 = canción (modo ritmo)
+        m = tocar libre / modo ritmo   1, 2, 3, 4 = canción (modo ritmo)
         d = ver las máscaras de la detección (para buscar fallos)
 """
 
@@ -174,8 +174,8 @@ while True:
             ritmo.empezar()
         else:
             ritmo.parar()
-    # 1, 2, 3 -> elegir canción   r -> repetirla (en el modo ritmo)
-    elif modo_ritmo and tecla in (ord('1'), ord('2'), ord('3')):
+    # 1, 2, 3, 4 -> elegir canción   r -> repetirla (en el modo ritmo)
+    elif modo_ritmo and tecla in (ord('1'), ord('2'), ord('3'), ord('4')):
         ritmo.empezar(min(tecla - ord('1'), len(CANCIONES) - 1))
     elif modo_ritmo and tecla == ord('r'):
         ritmo.empezar()
@@ -196,4 +196,4 @@ while True:
 
 # 3. AL SALIR: liberamos la cámara y cerramos las ventanas
 cam.cerrar()
-cv2.destroyAllWindows()
+cv2.destroyAllWindows()

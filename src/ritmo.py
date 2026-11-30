@@ -83,6 +83,14 @@ def onda(tipo, f, dur, sr):
     return s * envolvente(t, dur)
 
 
+def onda_suave(f, dur, sr):
+    """Nota suave para la melodía (timbre 'suave'): seno + dos armónicos flojos, que se apaga poco a poco.
+    Sin las esquinas de la onda cuadrada no tiene agudos que molesten."""
+    t = np.arange(int(dur * sr)) / sr
+    s = np.sin(2 * np.pi * f * t) + 0.25 * np.sin(4 * np.pi * f * t) + 0.05 * np.sin(6 * np.pi * f * t)
+    return s * np.minimum(1, t / 0.02) * np.exp(-1.5 * t) * np.clip((dur - t) / 0.02, 0, 1)
+
+
 def bombo(sr):
     """Bombo sintético: un seno cuya frecuencia baja de 150 a 45 Hz en 0,15 s (el 'pum')."""
     t = np.arange(int(0.25 * sr)) / sr
@@ -113,7 +121,8 @@ def crear_musica(cancion, golpes):
     """
     sr, _, canales = pygame.mixer.get_init()                       # mismo formato que pygame (mono/estéreo, 44100/48000)
     spt = 60 / cancion['bpm']                                       # segundos por tiempo
-    n_tiempos = 4 * len(cancion['melodia']) * cancion['repetir']
+    compas = cancion.get('tiempos', 4)                              # tiempos por compás (4, o 3 en un vals)
+    n_tiempos = compas * len(cancion['melodia']) * cancion['repetir']
     inicio = config.TIEMPOS_CUENTA * spt
     audio = np.zeros(int((inicio + (n_tiempos + 2) * spt) * sr))
 
@@ -125,16 +134,19 @@ def crear_musica(cancion, golpes):
     for k in range(config.TIEMPOS_CUENTA):                          # cuenta atrás: tic agudo en cada tiempo
         poner(0.4 * tono(1500, 0.05, 0.015, sr=sr), k * spt)
 
-    largo = 4 * len(cancion['melodia'])                             # tiempos de una vuelta
+    largo = compas * len(cancion['melodia'])                        # tiempos de una vuelta
     for vuelta in range(cancion['repetir']):
         t0 = inicio + vuelta * largo * spt
-        for t, dur, f in leer_partitura(cancion['melodia']):        # melodía: onda cuadrada
-            if f:
+        for t, dur, f in leer_partitura(cancion['melodia']):        # melodía: onda cuadrada (o suave si la canción lo pide)
+            if f and cancion.get('timbre') == 'suave':
+                poner(0.5 * onda_suave(f, 0.95 * dur * spt, sr), t0 + t * spt)
+            elif f:
                 poner(0.22 * onda('cuadrada', f, 0.9 * dur * spt, sr), t0 + t * spt)
         for t, dur, f in leer_partitura(cancion['bajo']):           # bajo: onda triangular
             if f:
                 poner(0.45 * onda('triangular', f, 0.9 * dur * spt, sr), t0 + t * spt)
-        for t in range(0, largo, 2):                                # bombo en los tiempos 1 y 3 de cada compás
+        # bombo en los tiempos 1 y 3 de cada compás de 4; en un vals, solo en el 1 (el "UN-dos-tres")
+        for t in range(0, largo, 2 if compas == 4 else compas):
             poner(0.6 * bombo(sr), t0 + t * spt)
 
     sonidos = {ins['nombre']: cargar_wav(ins['sonido'], sr) for ins in config.INSTRUMENTOS}
@@ -163,9 +175,10 @@ class Ritmo:
         datos = CANCIONES[self.cancion]
         self.parar()
         self.spt = 60 / datos['bpm']
-        # Golpes que hay que tocar, en tiempos desde el principio: compás c de la vuelta v, tiempo t -> 4·(v·n + c) + t
-        n = len(datos['golpes'])
-        golpes = [(4 * (v * n + c) + t, ins) for v in range(datos['repetir'])
+        # Golpes que hay que tocar, en tiempos desde el principio: compás c de la vuelta v, tiempo t -> T·(v·n + c) + t
+        # (T = tiempos por compás: 4, o 3 en un vals)
+        n, T = len(datos['golpes']), datos.get('tiempos', 4)
+        golpes = [(T * (v * n + c) + t, ins) for v in range(datos['repetir'])
                   for c, compas in enumerate(datos['golpes']) for t, ins in compas]
         if self.cancion not in self.musicas:
             self.musicas[self.cancion] = crear_musica(datos, golpes)
