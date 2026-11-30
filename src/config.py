@@ -18,7 +18,9 @@ RUTA_CALIBRACION = os.path.join(os.path.dirname(__file__), '..', 'calibracion', 
 # ---------- Detección de las bolas de las baquetas ----------
 # Color de las bolas en HSV (en OpenCV H va de 0 a 180). Es una lista de rangos (bajo, alto):
 # el verde fosforito cabe en un solo rango; el rojo necesitaría dos porque está en los dos extremos del tono.
-RANGOS_COLOR = [((35, 100, 100), (85, 255, 255))]        # verde fosforito
+# Rango ancho a propósito: con el golpe rápido la bola sale movida (borrosa) y su verde se ve más claro y apagado
+# (menos saturación y brillo). Con S y V mínimos de 100 se perdía justo en mitad del golpe
+RANGOS_COLOR = [((30, 60, 60), (90, 255, 255))]          # verde fosforito
 # RANGOS_COLOR = [((0, 120, 70), (10, 255, 255)),        # rojo (por si volvemos a él)
 #                 ((170, 120, 70), (180, 255, 255))]
 
@@ -27,7 +29,7 @@ MOG2_HISTORY = 500          # cuántos frames recuerda para construir el fondo
 MOG2_VAR_THRESHOLD = 16     # cuánto se puede alejar un píxel del fondo y seguir siendo fondo
 
 TAM_KERNEL = 5              # tamaño del kernel de apertura y cierre
-AREA_MINIMA = 30            # manchas más pequeñas (en píxeles) se ignoran: son ruido
+AREA_MINIMA = 15            # manchas más pequeñas (en píxeles) se ignoran: son ruido (la bola lejos o movida es pequeña)
 
 # ---------- Tracker de Kalman ----------
 # Q (ruido de proceso): cuánto nos fiamos del modelo de velocidad constante.
@@ -37,6 +39,7 @@ AREA_MINIMA = 30            # manchas más pequeñas (en píxeles) se ignoran: s
 KALMAN_Q = 1.0
 KALMAN_R = 4.0
 MAX_FRAMES_PERDIDA = 15     # si una bola no se ve en más frames seguidos, la damos por perdida
+FRAMES_PREDICCION = 6       # hasta 6 frames sin ver la bola (0,1 s) seguimos usando la predicción de Kalman para tocar
 DIST_MAX_ASIGNACION = 80    # una detección solo se asigna a un tracker si está a menos de estos píxeles
 
 # ---------- Batería ----------
@@ -45,14 +48,16 @@ DIST_MAX_ASIGNACION = 80    # una detección solo se asigna a un tracker si est�
 # Todo en la mitad de abajo para que por arriba se puedan mover las baquetas sin que suene.
 # Se dibujan en este orden (de atrás a delante).
 INSTRUMENTOS = [
-    {'nombre': 'Platillo', 'tipo': 'platillo', 'centro': (115, 290), 'ancho': 48, 'alto': 15, 'color': (0, 230, 255), 'sonido': 'platillo.wav'},
-    {'nombre': 'Charles',  'tipo': 'charles',  'centro': (525, 290), 'ancho': 48, 'alto': 14, 'color': (255, 230, 0), 'sonido': 'charles.wav'},
+    {'nombre': 'Platillo', 'tipo': 'platillo', 'centro': (95, 285),  'ancho': 60, 'alto': 18, 'zona': (0, 165), 'color': (0, 230, 255), 'sonido': 'platillo.wav'},
+    {'nombre': 'Charles',  'tipo': 'charles',  'centro': (545, 285), 'ancho': 60, 'alto': 18, 'zona': (475, 640), 'color': (255, 230, 0), 'sonido': 'charles.wav'},
     {'nombre': 'Tom 1',    'tipo': 'tambor',   'centro': (218, 335), 'ancho': 48, 'alto': 13, 'cuerpo': 45, 'color': (255, 0, 255), 'sonido': 'tom1.wav'},
     {'nombre': 'Tom 2',    'tipo': 'tambor',   'centro': (422, 335), 'ancho': 48, 'alto': 13, 'cuerpo': 45, 'color': (0, 140, 255), 'sonido': 'tom2.wav'},
     {'nombre': 'Caja',     'tipo': 'tambor',   'centro': (320, 385), 'ancho': 48, 'alto': 14, 'cuerpo': 45, 'color': (255, 120, 0), 'sonido': 'caja.wav'},
 ]
 # Colocados en ARCO (como una batería vista de frente) y SIN SOLAPES EN x: cada columna de la imagen es de un solo
-# instrumento. Platillo 67-163 | Tom 1 170-266 | Caja 272-368 | Tom 2 374-470 | Charles 477-573.
+# instrumento. Platillo 35-155 | Tom 1 170-266 | Caja 272-368 | Tom 2 374-470 | Charles 485-605.
+# PLATILLOS: 'zona' = (x mínima, x máxima) de su franja de golpe. Todo lo que está a la izquierda del Tom 1 es Platillo
+# y todo lo que está a la derecha del Tom 2 es Charles (desde Y_MIN_PLATILLOS hacia abajo), no solo su dibujo.
 # Por qué: el golpe es cruzar la línea del parche hacia abajo, así que si un instrumento tiene OTRO ENCIMA en la misma x,
 # la baqueta cruza primero la línea del de arriba, suena ese, y el antirrebote (0,12 s) impide que cuente el de abajo.
 # Antes la caja (245-395) estaba debajo de los dos toms y solo sonaba en el hueco entre ellos (305-335).
@@ -62,10 +67,10 @@ CARPETA_SONIDOS = os.path.join(os.path.dirname(__file__), '..', 'sonidos')
 # Golpe: la bola atraviesa el parche (la línea y = centro) hacia abajo a más de VEL_GOLPE px/frame
 VEL_GOLPE = 4.0
 VEL_MAXIMA = 20.0           # velocidad con la que el golpe suena al volumen máximo
-VOLUMEN_MINIMO = 0.1        # volumen del golpe más lento (justo a VEL_GOLPE); más rápido -> más alto, hasta 1
-# Platillos (platillo y charles): zona de golpe = su elipse agrandada con estos márgenes (px). Basta con ENTRAR en ella rápido
-MARGEN_PLATILLO_X = 15
-MARGEN_PLATILLO_Y = 35
+VOLUMEN_MINIMO = 0.15       # volumen del golpe más lento (justo a VEL_GOLPE); más rápido -> más alto, hasta 1
+GANANCIA = 3.0              # cuánto se suben los sonidos de la batería al cargarlos (1 = como el .wav; más = más fuerte)
+MARGEN_TAMBOR_X = 15        # los tambores también cuentan un poco más allá de su borde (si dos se pisan, gana el más centrado)
+Y_MIN_PLATILLOS = 180       # las franjas de los platillos empiezan aquí: por encima puedes mover las baquetas sin que suene
 TIEMPO_ENTRE_GOLPES = 0.12  # segundos mínimos entre dos golpes del mismo palo (evita dobles)
 DIAGNOSTICO_GOLPES = True   # True: escribe en la consola por qué un "casi golpe" no ha sonado (para ajustar). Luego False
 TIEMPO_ILUMINADO = 0.2      # segundos que brilla el instrumento golpeado

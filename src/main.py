@@ -69,12 +69,13 @@ while True:
     actualizar_trackers(trackers, bolas)      # asigna cada detección a su tracker y corrige
 
     # 2.2 ¿QUÉ POSICIONES SON FIABLES? Dos umbrales:
-    #   - más de 3 frames sin ver la bola (≈ 50 ms) -> no se usa: ni se dibuja ni puede tocar
-    #     (una predicción a ciegas más larga podría hacer sonar un instrumento sin haberlo golpeado)
+    #   - más de FRAMES_PREDICCION (6) frames sin ver la bola (0,1 s) -> no se usa: ni se dibuja ni puede tocar.
+    #     Hasta entonces usamos la PREDICCIÓN de Kalman: en mitad de un golpe rápido la bola sale borrosa y se pierde
+    #     unos frames, y Kalman sigue su trayectoria, así que el golpe suena igual
     #   - más de 15 -> el tracker se da por perdido (eso lo decide t.perdido())
     posiciones = []
     for i, t in enumerate(trackers):
-        if t.perdido() or t.frames_sin_ver > 3:
+        if t.perdido() or t.frames_sin_ver > config.FRAMES_PREDICCION:
             if config.DIAGNOSTICO_GOLPES and bateria.y_anterior[i] is not None and desbloqueo.abierto:
                 print(f'  BOLA PERDIDA (baqueta {i}) cerca de y = {bateria.y_anterior[i]:.0f}')
             posiciones.append(None)
@@ -148,7 +149,10 @@ while True:
         for mk in mascaras:
             for ins in config.INSTRUMENTOS:
                 cx, cy = ins['centro']
-                cv2.rectangle(mk, (cx - ins['ancho'], cy - 40), (cx + ins['ancho'], cy + 10), ins['color'], 1)
+                if ins['tipo'] == 'tambor':
+                    cv2.rectangle(mk, (cx - ins['ancho'], cy - 40), (cx + ins['ancho'], cy + 10), ins['color'], 1)
+                else:    # platillos: su franja entera
+                    cv2.rectangle(mk, (ins['zona'][0], config.Y_MIN_PLATILLOS), (ins['zona'][1], config.ALTO - 1), ins['color'], 1)
         cv2.imshow('Mascaras: color | MOG2 | final', cv2.resize(np.hstack(mascaras), None, fx=0.6, fy=0.6))
 
     # 2.5 TECLAS

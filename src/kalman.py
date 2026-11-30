@@ -105,7 +105,7 @@ class TrackerKalman:
 def actualizar_trackers(trackers, bolas):
     """
     Un paso de seguimiento para todos los trackers (sirve igual para Kalman y para partículas).
-    El detector devuelve como mucho 2 bolas SIN decir cuál es cuál (y el orden cambia de un frame a otro).
+    El detector devuelve hasta 4 manchas (las 2 bolas y quizá algo de ruido) SIN decir cuál es cuál (y el orden cambia de un frame a otro).
     Si las asignáramos por orden, las baquetas se intercambiarían y saldrían velocidades absurdas (golpes falsos).
     """
     # 5.1 Todos los trackers predicen dónde estará su bola

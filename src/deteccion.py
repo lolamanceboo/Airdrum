@@ -82,8 +82,11 @@ class Detector:
 
         # 6. ELEGIR LAS BOLAS 
 
-        bolas.sort(key=lambda b: b['area'], reverse=True) # Ordena de mayor a menor área y se queda con las 2 más grandes 
-        return bolas[:2]
+        # Ordena de mayor a menor área y devuelve hasta 4 candidatas (no solo 2). Si una mancha de ruido es más
+        # grande que la bola de verdad, con solo 2 la bola se quedaba fuera y el tracker la perdía. Con 4,
+        # actualizar_trackers (kalman.py) elige para cada baqueta la candidata más cercana a su predicción
+        bolas.sort(key=lambda b: b['area'], reverse=True)
+        return bolas[:4]
 
 
 # PRUEBA: python deteccion.py

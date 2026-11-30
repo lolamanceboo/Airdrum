@@ -4,8 +4,9 @@ OBJETIVO
 La batería: detectar los golpes de cada baqueta, hacer sonar el instrumento y dibujarlo todo.
 
     Golpe a un TAMBOR   = la bola atraviesa el parche de arriba a abajo, y lo bastante rápido
-    Golpe a un PLATILLO = la bola ENTRA en la zona del platillo, lo bastante rápido y en cualquier dirección
-                          (los platillos se golpean de lado o en diagonal, no solo desde arriba)
+    Golpe a un PLATILLO = la bola se mueve rápido (en cualquier dirección menos hacia arriba) dentro de la franja
+                          del platillo: todo lo que queda a la izquierda del Tom 1 o a la derecha del Tom 2.
+                          Después suena otra vez cuando la baqueta frena o sube y vuelve a golpear
     Volumen = depende de la velocidad vertical (vy) que da Kalman
 
 Usamos la velocidad de Kalman y no la detección: calcular la velocidad restando posiciones de la detección
@@ -32,13 +33,14 @@ class Bateria:
 
         # Cargamos todos los .wav UNA vez al empezar (cargarlos en el golpe añadiría retraso).
         # Mismo orden que config.INSTRUMENTOS: el instrumento k suena con self.sonidos[k]
-        self.sonidos = [pygame.mixer.Sound(os.path.join(config.CARPETA_SONIDOS, ins['sonido']))
+        self.sonidos = [sonido_mas_fuerte(os.path.join(config.CARPETA_SONIDOS, ins['sonido']))
                         for ins in config.INSTRUMENTOS]
 
         # MEMORIA entre un frame y el siguiente
         self.ultimo_golpe_instrumento = [0.0] * len(config.INSTRUMENTOS)   # cuándo sonó cada instrumento (para iluminarlo)
         self.y_anterior = [None] * n_baquetas                              # y de cada baqueta en el frame anterior (para ver si cruza el parche)
         self.x_anterior = [None] * n_baquetas                              # x en el frame anterior (para ver si entra en un platillo)
+        self.platillo_listo = [True] * n_baquetas                          # True: el próximo movimiento rápido en un platillo suena
         self.bajando = [False] * n_baquetas                                # bajaba rápido sin haber sonado (solo para el diagnóstico)
         self.ultimo_golpe_baqueta = [0.0] * n_baquetas                     # cuándo golpeó cada baqueta (para no contar golpes dobles)
 
@@ -56,7 +58,7 @@ class Bateria:
             self.bajando[i] = True
         elif vy <= 0.5 and self.bajando[i]:
             self.bajando[i] = False
-            if ahora - self.ultimo_golpe_baqueta[i] > 0.2:
+            if ahora - self.ultimo_golpe_baqueta[i] > 0.2 and platillo_en(x, y) is None:   # en un platillo no aplica
                 diagnostico_corto(x, y)
 
         # 2.1 ¿ES UN GOLPE?
@@ -66,17 +68,25 @@ class Bateria:
         if y_antes is None:
             return None
 
-        # 2.0 PLATILLOS: un platillo se golpea de lado o en diagonal, así que no pedimos que la bola baje:
-        #     basta con que ENTRE en su zona (en el frame anterior fuera y ahora dentro) con velocidad suficiente
-        #     en cualquier dirección (rapidez = raíz(vx² + vy²)), salvo hacia arriba (al levantar la baqueta no suena)
+        # 2.0 PLATILLOS: su zona es una FRANJA entera (a la izquierda del Tom 1 o a la derecha del Tom 2), no solo
+        #     su dibujo, y se pueden golpear de lado, en diagonal o desde arriba. Regla:
+        #       - SUENA si la baqueta está en la franja y va rápida (rapidez = raíz(vx² + vy²) >= VEL_GOLPE),
+        #         en cualquier dirección menos hacia arriba (al levantar la baqueta no suena)
+        #       - después NO vuelve a sonar hasta que la baqueta frena (al final del golpe se para un instante),
+        #         sube o sale de la franja. Así un golpe = un sonido, aunque la bola pase varios frames rápida en la franja
         rapidez = np.hypot(vx, vy)
-        if rapidez >= config.VEL_GOLPE and vy > -config.VEL_GOLPE and ahora - self.ultimo_golpe_baqueta[i] >= config.TIEMPO_ENTRE_GOLPES:
-            for k, ins in enumerate(config.INSTRUMENTOS):
-                if ins['tipo'] != 'tambor' and dentro_platillo(ins, x, y) and not dentro_platillo(ins, x_antes, y_antes):
-                    self.sonar(k, volumen_golpe(rapidez))
-                    self.ultimo_golpe_baqueta[i] = ahora
-                    print(f'Baqueta {i}: {ins["nombre"]} en ({x:.0f}, {y:.0f}) a {rapidez:.1f} px/frame')
-                    return k
+        k = platillo_en(x, y)                    # índice del platillo en cuya franja está la bola, o None
+        if k is None or rapidez < config.VEL_GOLPE / 2 or vy < -config.VEL_GOLPE / 2:
+            self.platillo_listo[i] = True        # fuera, frenada o subiendo: lista para el siguiente golpe
+        if k is not None:
+            if (self.platillo_listo[i] and rapidez >= config.VEL_GOLPE and vy > -config.VEL_GOLPE / 2
+                    and ahora - self.ultimo_golpe_baqueta[i] >= config.TIEMPO_ENTRE_GOLPES):
+                self.sonar(k, volumen_golpe(rapidez))
+                self.ultimo_golpe_baqueta[i] = ahora
+                self.platillo_listo[i] = False
+                print(f'Baqueta {i}: {config.INSTRUMENTOS[k]["nombre"]} en ({x:.0f}, {y:.0f}) a {rapidez:.1f} px/frame')
+                return k
+            return None                          # en la franja de un platillo no hay tambores: no seguimos mirando
 
         if vy < config.VEL_GOLPE:
             diagnostico(i, x, y_antes, y, f'demasiado lento (vy = {vy:.1f}, hace falta {config.VEL_GOLPE:.0f})')
@@ -95,7 +105,8 @@ class Bateria:
         # repetido) y, a 20 px/frame, la bola podría saltarse la elipse (16 px de alto) sin caer nunca dentro.
         # Tampoco esperamos a que la baqueta frene.
         candidatos = [k for k, ins in enumerate(config.INSTRUMENTOS)
-                      if ins['tipo'] == 'tambor' and abs(x - ins['centro'][0]) <= ins['ancho'] and y_antes < ins['centro'][1] <= y]
+                      if ins['tipo'] == 'tambor' and abs(x - ins['centro'][0]) <= ins['ancho'] + config.MARGEN_TAMBOR_X
+                      and y_antes < ins['centro'][1] <= y]
         if not candidatos:
             diagnostico(i, x, y_antes, y, None)
             return None
@@ -135,6 +146,7 @@ class Bateria:
         self.y_anterior[i] = None
         self.x_anterior[i] = None
         self.bajando[i] = False
+        self.platillo_listo[i] = True
 
     # 4. SALIDA DE VÍDEO: la batería
     def dibujar(self, frame):
@@ -179,6 +191,19 @@ class Bateria:
                     dibujar_instrumento(frame, ins, claro, 2, None)
 
 
+def sonido_mas_fuerte(ruta):
+    """
+    Carga un .wav y lo hace sonar más fuerte. pygame no deja poner un volumen mayor que 1, así que subimos el
+    volumen de las propias muestras: las multiplicamos por GANANCIA y las pasamos por tanh, que "aplasta" los picos
+    para que no se pasen de 1 (si los cortásemos a lo bruto se oiría distorsionado). Así el golpe fuerte suena
+    mucho más alto y el flojo, que es una fracción de él, también se oye mejor.
+    """
+    sonido = pygame.mixer.Sound(ruta)
+    muestras = pygame.sndarray.array(sonido).astype(np.float32) / 32768        # de enteros a valores entre -1 y 1
+    muestras = np.tanh(config.GANANCIA * muestras) / np.tanh(config.GANANCIA)  # más fuerte, sin pasarse de 1
+    return pygame.sndarray.make_sound((muestras * 32767).astype(np.int16))
+
+
 def volumen_golpe(velocidad):
     """Volumen según la velocidad del golpe: recta de VOLUMEN_MINIMO (a VEL_GOLPE, el golpe más lento que cuenta)
     a 1 (a VEL_MAXIMA o más). Ej. con 4, 20 y 0.1: velocidad 4 -> 0.1 | 12 -> 0.55 | 20 o más -> 1"""
@@ -186,14 +211,15 @@ def volumen_golpe(velocidad):
     return config.VOLUMEN_MINIMO + (1 - config.VOLUMEN_MINIMO) * fuerza
 
 
-def dentro_platillo(ins, x, y):
-    """¿El punto (x, y) está dentro de la zona de golpe del platillo? Es su elipse agrandada con un margen
-    (más por arriba y por abajo, porque el platillo dibujado es muy fino): (dx/a)² + (dy/b)² <= 1"""
-    a = ins['ancho'] + config.MARGEN_PLATILLO_X
-    b = ins['alto'] + config.MARGEN_PLATILLO_Y
-    # Encima de un tambor no cuenta como platillo, aunque caiga en el margen (si no, al dar al Tom 1 por su borde sonaría el platillo)
-    encima_de_tambor = any(t['tipo'] == 'tambor' and abs(x - t['centro'][0]) <= t['ancho'] for t in config.INSTRUMENTOS)
-    return not encima_de_tambor and ((x - ins['centro'][0]) / a) ** 2 + ((y - ins['centro'][1]) / b) ** 2 <= 1
+def platillo_en(x, y):
+    """¿En la franja de qué platillo está el punto (x, y)? Devuelve su índice en config.INSTRUMENTOS, o None.
+    Franja = de x_min a x_max de su 'zona' y de Y_MIN_PLATILLOS hacia abajo"""
+    for k, ins in enumerate(config.INSTRUMENTOS):
+        if ins['tipo'] != 'tambor':
+            x_min, x_max = ins['zona']
+            if x_min <= x <= x_max and y >= config.Y_MIN_PLATILLOS:
+                return k
+    return None
 
 
 # DIAGNÓSTICO (config.DIAGNOSTICO_GOLPES = True): escribe en la consola por qué un "casi golpe" no ha sonado
@@ -208,7 +234,7 @@ def diagnostico(i, x, y_antes, y, motivo):
         cx, cy = ins['centro']
         if ins['tipo'] != 'tambor' or not (y_antes < cy <= y):   # los platillos tienen su propia regla
             continue                                   # no ha cruzado la línea de este instrumento
-        fuera = abs(x - cx) - ins['ancho']             # > 0: píxeles que le faltan para estar dentro
+        fuera = abs(x - cx) - ins['ancho'] - config.MARGEN_TAMBOR_X   # > 0: píxeles que le faltan para estar dentro
         if fuera > 30:
             continue                                   # muy lejos: no intentaba darle a este
         if fuera > 0:
@@ -226,7 +252,7 @@ def diagnostico_corto(x, y):
         return
     for ins in config.INSTRUMENTOS:
         cx, cy = ins['centro']
-        if abs(x - cx) <= ins['ancho'] + 30 and cy - 50 <= y < cy:
+        if ins['tipo'] == 'tambor' and abs(x - cx) <= ins['ancho'] + 30 and cy - 50 <= y < cy:
             print(f'  NO SUENA {ins["nombre"]}: se ha dado la vuelta {cy - y:.0f} px ANTES de la línea (x = {x:.0f}, y = {y:.0f})')
 
 
