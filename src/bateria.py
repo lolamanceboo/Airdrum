@@ -3,7 +3,9 @@ OBJETIVO
 
 La batería: detectar los golpes de cada baqueta, hacer sonar el instrumento y dibujarlo todo.
 
-    Golpe = la bola atraviesa el parche de un instrumento de arriba a abajo, y lo bastante rápido
+    Golpe a un TAMBOR   = la bola atraviesa el parche de arriba a abajo, y lo bastante rápido
+    Golpe a un PLATILLO = la bola ENTRA en la zona del platillo, lo bastante rápido y en cualquier dirección
+                          (los platillos se golpean de lado o en diagonal, no solo desde arriba)
     Volumen = depende de la velocidad vertical (vy) que da Kalman
 
 Usamos la velocidad de Kalman y no la detección: calcular la velocidad restando posiciones de la detección
@@ -36,6 +38,7 @@ class Bateria:
         # MEMORIA entre un frame y el siguiente
         self.ultimo_golpe_instrumento = [0.0] * len(config.INSTRUMENTOS)   # cuándo sonó cada instrumento (para iluminarlo)
         self.y_anterior = [None] * n_baquetas                              # y de cada baqueta en el frame anterior (para ver si cruza el parche)
+        self.x_anterior = [None] * n_baquetas                              # x en el frame anterior (para ver si entra en un platillo)
         self.bajando = [False] * n_baquetas                                # bajaba rápido sin haber sonado (solo para el diagnóstico)
         self.ultimo_golpe_baqueta = [0.0] * n_baquetas                     # cuándo golpeó cada baqueta (para no contar golpes dobles)
 
@@ -46,8 +49,8 @@ class Bateria:
         Mira si acaba de atravesar un parche hacia abajo. Si es así, suena y devuelve el índice del instrumento.
         """
         ahora = time.time()
-        y_antes = self.y_anterior[i]
-        self.y_anterior[i] = y        # apuntamos la y actual ANTES de cualquier return, para que siempre esté al día
+        y_antes, x_antes = self.y_anterior[i], self.x_anterior[i]
+        self.y_anterior[i], self.x_anterior[i] = y, x   # apuntamos la posición actual ANTES de cualquier return
         # Diagnóstico: la baqueta bajaba rápido y se ha parado o da la vuelta sin haber sonado
         if vy >= config.VEL_GOLPE:
             self.bajando[i] = True
@@ -62,6 +65,19 @@ class Bateria:
         #     -> así no suena al apoyar la baqueta despacio ni al levantarla
         if y_antes is None:
             return None
+
+        # 2.0 PLATILLOS: un platillo se golpea de lado o en diagonal, así que no pedimos que la bola baje:
+        #     basta con que ENTRE en su zona (en el frame anterior fuera y ahora dentro) con velocidad suficiente
+        #     en cualquier dirección (rapidez = raíz(vx² + vy²)), salvo hacia arriba (al levantar la baqueta no suena)
+        rapidez = np.hypot(vx, vy)
+        if rapidez >= config.VEL_GOLPE and vy > -config.VEL_GOLPE and ahora - self.ultimo_golpe_baqueta[i] >= config.TIEMPO_ENTRE_GOLPES:
+            for k, ins in enumerate(config.INSTRUMENTOS):
+                if ins['tipo'] != 'tambor' and dentro_platillo(ins, x, y) and not dentro_platillo(ins, x_antes, y_antes):
+                    self.sonar(k, volumen_golpe(rapidez))
+                    self.ultimo_golpe_baqueta[i] = ahora
+                    print(f'Baqueta {i}: {ins["nombre"]} en ({x:.0f}, {y:.0f}) a {rapidez:.1f} px/frame')
+                    return k
+
         if vy < config.VEL_GOLPE:
             diagnostico(i, x, y_antes, y, f'demasiado lento (vy = {vy:.1f}, hace falta {config.VEL_GOLPE:.0f})')
             return None
@@ -79,7 +95,7 @@ class Bateria:
         # repetido) y, a 20 px/frame, la bola podría saltarse la elipse (16 px de alto) sin caer nunca dentro.
         # Tampoco esperamos a que la baqueta frene.
         candidatos = [k for k, ins in enumerate(config.INSTRUMENTOS)
-                      if abs(x - ins['centro'][0]) <= ins['ancho'] and y_antes < ins['centro'][1] <= y]
+                      if ins['tipo'] == 'tambor' and abs(x - ins['centro'][0]) <= ins['ancho'] and y_antes < ins['centro'][1] <= y]
         if not candidatos:
             diagnostico(i, x, y_antes, y, None)
             return None
@@ -89,10 +105,12 @@ class Bateria:
         #     Antes ganaba siempre el primero de la lista, aunque la bola estuviera en su borde
         k = min(candidatos, key=lambda k: abs(x - config.INSTRUMENTOS[k]['centro'][0]) / config.INSTRUMENTOS[k]['ancho'])
 
-        # 2.5 Volumen según la velocidad: vy / 20, entre 0.4 y 1
-        #     nunca más de 1 (el máximo de pygame) ni menos de 0.4 (sin esto el golpe más suave sonaría a 4/20 = 0.2)
-        volumen = max(0.4, min(1.0, vy / config.VEL_MAXIMA))
-        self.sonar(k, volumen)
+        # 2.5 Volumen según la velocidad: lento -> flojo, rápido -> fuerte.
+        #     Recta que va de VOLUMEN_MINIMO (golpe justo a VEL_GOLPE, el más lento que cuenta) a 1 (a VEL_MAXIMA o más):
+        #         fuerza = (vy - VEL_GOLPE) / (VEL_MAXIMA - VEL_GOLPE)      -> 0 el más lento, 1 el más rápido
+        #         volumen = VOLUMEN_MINIMO + (1 - VOLUMEN_MINIMO) * fuerza
+        #     Ej. con VEL_GOLPE = 4, VEL_MAXIMA = 20 y VOLUMEN_MINIMO = 0.1:  vy = 4 -> 0.1 | vy = 12 -> 0.55 | vy >= 20 -> 1
+        self.sonar(k, volumen_golpe(vy))
         self.ultimo_golpe_baqueta[i] = ahora          # para el antirrebote
         print(f'Baqueta {i}: {config.INSTRUMENTOS[k]["nombre"]} en ({x:.0f}, {y:.0f}) a {vy:.1f} px/frame')   # útil para contar golpes
         return k                                      # un golpe solo hace sonar UN instrumento
@@ -101,8 +119,11 @@ class Bateria:
         """
         Hace sonar el instrumento k y lo apunta para que se ilumine.
         """
-        self.sonidos[k].set_volume(volumen)
-        self.sonidos[k].play()
+        # El volumen se pone en el CANAL de este golpe y no en el sonido: si no, un golpe flojo bajaría también
+        # el volumen de un golpe fuerte anterior que todavía está sonando (p. ej. el platillo, que dura 1,5 s)
+        canal = self.sonidos[k].play()
+        if canal is not None:
+            canal.set_volume(volumen)
         self.ultimo_golpe_instrumento[k] = time.time()
 
     # 3. OLVIDAR: la baqueta i se ha perdido
@@ -112,6 +133,7 @@ class Bateria:
         parecería que ha cruzado todos los parches de golpe -> golpe falso.
         """
         self.y_anterior[i] = None
+        self.x_anterior[i] = None
         self.bajando[i] = False
 
     # 4. SALIDA DE VÍDEO: la batería
@@ -157,6 +179,23 @@ class Bateria:
                     dibujar_instrumento(frame, ins, claro, 2, None)
 
 
+def volumen_golpe(velocidad):
+    """Volumen según la velocidad del golpe: recta de VOLUMEN_MINIMO (a VEL_GOLPE, el golpe más lento que cuenta)
+    a 1 (a VEL_MAXIMA o más). Ej. con 4, 20 y 0.1: velocidad 4 -> 0.1 | 12 -> 0.55 | 20 o más -> 1"""
+    fuerza = min(1.0, (velocidad - config.VEL_GOLPE) / (config.VEL_MAXIMA - config.VEL_GOLPE))
+    return config.VOLUMEN_MINIMO + (1 - config.VOLUMEN_MINIMO) * fuerza
+
+
+def dentro_platillo(ins, x, y):
+    """¿El punto (x, y) está dentro de la zona de golpe del platillo? Es su elipse agrandada con un margen
+    (más por arriba y por abajo, porque el platillo dibujado es muy fino): (dx/a)² + (dy/b)² <= 1"""
+    a = ins['ancho'] + config.MARGEN_PLATILLO_X
+    b = ins['alto'] + config.MARGEN_PLATILLO_Y
+    # Encima de un tambor no cuenta como platillo, aunque caiga en el margen (si no, al dar al Tom 1 por su borde sonaría el platillo)
+    encima_de_tambor = any(t['tipo'] == 'tambor' and abs(x - t['centro'][0]) <= t['ancho'] for t in config.INSTRUMENTOS)
+    return not encima_de_tambor and ((x - ins['centro'][0]) / a) ** 2 + ((y - ins['centro'][1]) / b) ** 2 <= 1
+
+
 # DIAGNÓSTICO (config.DIAGNOSTICO_GOLPES = True): escribe en la consola por qué un "casi golpe" no ha sonado
 def diagnostico(i, x, y_antes, y, motivo):
     """
@@ -167,7 +206,7 @@ def diagnostico(i, x, y_antes, y, motivo):
         return
     for ins in config.INSTRUMENTOS:
         cx, cy = ins['centro']
-        if not (y_antes < cy <= y):
+        if ins['tipo'] != 'tambor' or not (y_antes < cy <= y):   # los platillos tienen su propia regla
             continue                                   # no ha cruzado la línea de este instrumento
         fuera = abs(x - cx) - ins['ancho']             # > 0: píxeles que le faltan para estar dentro
         if fuera > 30:

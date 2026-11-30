@@ -1,15 +1,20 @@
 # AirDrum 🥁
 
-Batería virtual que se toca en el aire delante de la cámara del móvil, con dos baquetas que tienen una bola verde fosforito en la punta. Antes de tocar hay que desbloquearla enseñando a la cámara, en orden, 4 tarjetas de partitura (impresas o en la pantalla de otro móvil): la contraseña es una melodía.
+Batería virtual que se toca en el aire delante de la cámara del móvil, con dos baquetas que tienen una bola verde fosforito en la punta. Antes de tocar hay que desbloquearla enseñando a la cámara, en orden, 4 tarjetas de partitura (impresas o en la pantalla de otro móvil): la contraseña es una melodía. Una vez desbloqueada, se puede tocar libre o jugar al **modo ritmo**, un minijuego tipo Guitar Hero en el que los tambores se van encendiendo al ritmo de una canción.
 
 Proyecto final de **Visión por Ordenador I** (iMAT, Comillas ICAI) – Grupo 3.
 
 ## Cómo funciona
 
-```
-Móvil ─► camara.py ─► deteccion.py ─► kalman.py / particulas.py ─┬─► desbloqueo.py (bloqueado)
-         quita la      MOG2 + color     sigue cada bola:          │
-         distorsión    → centros        (x, y, vx, vy)            └─► bateria.py (desbloqueado)
+```mermaid
+flowchart TD
+    A["📱 Móvil (DroidCam, 640×480 a 60 FPS)"] --> B["<b>camara.py</b><br/>quita la distorsión con la calibración"]
+    B --> C["<b>deteccion.py</b><br/>MOG2 + color HSV → centro de cada bola"]
+    C --> D["<b>kalman.py</b> o <b>particulas.py</b> (tecla k)<br/>sigue cada bola: x, y, vx, vy"]
+    D --> E{"¿Desbloqueado?"}
+    E -- "No" --> F["<b>desbloqueo.py</b><br/>lee las tarjetas de partitura"]
+    E -- "Sí" --> G["<b>bateria.py</b><br/>golpes, sonido y dibujo"]
+    G -- "tecla m" --> H["<b>ritmo.py</b><br/>minijuego de ritmo"]
 ```
 
 1. **Cámara y calibración:** la imagen del móvil (640 × 480, 60 FPS) se corrige con la calibración hecha con un damero (`remap` con mapas calculados una sola vez).
@@ -21,7 +26,12 @@ Móvil ─► camara.py ─► deteccion.py ─► kalman.py / particulas.py ─
    - **Transformada de distancia:** localiza la cabeza de la nota, que es lo más grueso de su columna. Su altura respecto a las líneas da la nota.
    - **Decodificador:** una tarjeta se acepta si se lee igual durante 8 frames seguidos. Para la siguiente hay que quitarla o pasar a otra nota (en el móvil basta con deslizar). Con 4 tarjetas aceptadas se compara con la contraseña: si acierta, AirDrum toca la melodía (sintetizada con NumPy); si falla, se bloquea 3 s. La memoria se borra tras 10 s sin tarjetas o con la tecla `r`.
    - SIFT solo se ejecuta mientras AirDrum está bloqueado, para no perder FPS al tocar.
-5. **Batería:** un golpe es cuando la bola cruza hacia abajo la línea del parche de un instrumento lo bastante rápido. El volumen depende de la velocidad. Si en un frame cruza dos parches, suena el que tiene la bola más centrada.
+5. **Batería:**
+   - **Tambores** (caja, tom 1 y tom 2): un golpe es cuando la bola cruza hacia abajo la línea del parche lo bastante rápido (velocidad de Kalman mayor que `VEL_GOLPE`). Si en un frame cruza dos parches, suena el que tiene la bola más centrada.
+   - **Platillos** (platillo y charles): se golpean de lado o en diagonal, así que basta con que la bola **entre** en su zona (su elipse agrandada con un margen) lo bastante rápido y en cualquier dirección, salvo hacia arriba.
+   - **Volumen según la fuerza:** cuanto más rápido es el golpe, más alto suena. Va en línea recta desde `VOLUMEN_MINIMO` (el golpe más lento que cuenta) hasta el máximo (a `VEL_MAXIMA` o más).
+   - **Antirrebote:** una misma baqueta no puede sonar dos veces en menos de 0,12 s.
+6. **Modo ritmo (tecla `m`):** suena una canción en versión "8 bits" sintetizada con NumPy (clásicos de dominio público) y el tambor que toca **se enciende en neón** un poco antes de su momento. Al golpearlo, sale **PERFECTO** (a menos de 0,15 s, 100 puntos), **BIEN** (a menos de 0,35 s, 50 puntos) o **FALLO**. Se cuentan los puntos, el combo y el récord, y al final sale el % de aciertos y el desfase medio de los golpes (para ajustar `LATENCIA`).
 
 ## Requisitos
 
@@ -71,8 +81,10 @@ Si no se abre el móvil, cambia `FUENTE` en `src/config.py` (`0`, `1` o `2`).
 | `q` | Salir |
 | `k` | Cambiar entre Kalman y filtro de partículas |
 | `b` | Volver a bloquear |
-| `r` | Borrar las tarjetas que se llevan |
+| `r` | Bloqueado: borrar las tarjetas que se llevan · Modo ritmo: repetir la canción |
 | `d` | Ver las máscaras de detección (color, MOG2 y final) con la zona de cada instrumento |
+| `m` | Cambiar entre tocar libre y el modo ritmo (solo desbloqueado) |
+| `1`, `2`, `3` | Modo ritmo: elegir canción |
 
 **Contraseña por defecto:** Do → Mi → Sol → La (`CONTRASENA` en `config.py`).
 
@@ -86,13 +98,25 @@ Si no se abre el móvil, cambia `FUENTE` en `src/config.py` (`0`, `1` o `2`).
 | La | 2º espacio |
 | Si | 3ª línea |
 
+### 4. Modo ritmo
+
+Con AirDrum desbloqueado, pulsa `m` (con la ventana del juego seleccionada). Hay una cuenta atrás de 4 tiempos y empieza la canción: golpea cada tambor cuando se encienda.
+
+| Tecla | Canción | Dificultad |
+|---|---|---|
+| `1` | *En la gruta del rey de la montaña* (Grieg, 1875) | Fácil: un golpe cada 2 tiempos |
+| `2` | *Korobeiniki* (popular rusa, 1861; la de Tetris) | Media: ritmo de rock con charles, caja y toms |
+| `3` | *Can-Can* (Offenbach, 1858) | Difícil: un golpe en cada tiempo y más rápido |
+
+Las canciones están en `src/canciones.py`: cada una tiene su melodía, su bajo y los golpes que hay que tocar, compás a compás, así que se pueden añadir más. Si al acabar la pantalla final dice que los golpes llegan de media tarde o pronto, se ajusta `LATENCIA` en `config.py`.
+
 ### Probar cada parte por separado
 
 Cada módulo tiene su propia prueba:
 
 ```bash
 python camara.py      # cámara corregida y FPS
-python deteccion.py   # máscaras de detección (clic = valor HSV del píxel)
+python deteccion.py   # máscaras de detección (color, MOG2 y final); g = guardar la secuencia de imágenes
 python kalman.py      # seguimiento con Kalman, recorrido y velocidad
 python tarjetas.py    # genera el PDF de las tarjetas
 python desbloqueo.py  # solo el desbloqueo, con los pasos (tarjeta enderezada, líneas, nota); g = guardar
@@ -121,13 +145,15 @@ AirDrum/
     ├── interfaz.py              # piezas de dibujo comunes (barra superior, paneles, etiquetas)
     ├── tarjetas.py              # dibujo de las tarjetas de partitura y PDF
     ├── desbloqueo.py            # lectura de tarjetas (SIFT + Hough) y decodificador con memoria
-    ├── bateria.py               # golpes, sonido y dibujo de la batería
+    ├── bateria.py               # golpes (tambores y platillos), volumen según la fuerza y dibujo de la batería
+    ├── canciones.py             # canciones del modo ritmo (melodía, bajo y golpes)
+    ├── ritmo.py                 # modo ritmo: música 8 bits, tambores que se encienden y puntuación
     └── main.py                  # programa principal
 ```
 
 ## Ajustes
 
-Todos los números ajustables están en `src/config.py`: rango de color, parámetros de MOG2, Q y R de Kalman, posición de los instrumentos, umbral de velocidad del golpe, contraseña, parámetros de SIFT, Hough y el decodificador, y parámetros del filtro de partículas.
+Todos los números ajustables están en `src/config.py`: rango de color, parámetros de MOG2, Q y R de Kalman, posición de los instrumentos, umbral de velocidad del golpe, volumen según la fuerza (`VEL_MAXIMA`, `VOLUMEN_MINIMO`), zona de los platillos (`MARGEN_PLATILLO_X`, `MARGEN_PLATILLO_Y`), contraseña, parámetros de SIFT, Hough y el decodificador, parámetros del filtro de partículas y del modo ritmo (ventanas de PERFECTO y BIEN, `ENCENDIDO_ANTES`, `LATENCIA` y volúmenes).
 
 ## Vídeo
 
