@@ -29,7 +29,7 @@ class Detector:
 
     def procesar(self, frame):
         """
-        Devuelve una lista con las bolas encontradas (como mucho 2).
+        Devuelve una lista con hasta 4 candidatas a ser las bolas de las baquetas. 
         Cada bola es un diccionario con 'centro' (x, y) y 'caja' (x, y, ancho, alto) y 'area'.
         """
 
@@ -75,7 +75,7 @@ class Detector:
         bolas = []
         for i in range(1, n): # empezamos en 1 porque la etiqueta 0 es el fondo
             x, y, w, h, area = stats[i]
-            if area >= config.AREA_MINIMA: # menos de 30 píxeles es ruido que ha sobrevivido a la apertura 
+            if area >= config.AREA_MINIMA: # descartamos manchas con un área inferior al mínimo establecido de 15 píxeles
                 bolas.append({'centro': (float(centros[i][0]), float(centros[i][1])),
                               'caja': (int(x), int(y), int(w), int(h)),
                               'area': int(area)})
