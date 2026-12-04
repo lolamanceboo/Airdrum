@@ -72,7 +72,7 @@ GANANCIA = 3.0              # cuánto se suben los sonidos de la batería al car
 MARGEN_TAMBOR_X = 15        # los tambores también cuentan un poco más allá de su borde (si dos se pisan, gana el más centrado)
 Y_MIN_PLATILLOS = 180       # las franjas de los platillos empiezan aquí: por encima puedes mover las baquetas sin que suene
 TIEMPO_ENTRE_GOLPES = 0.12  # segundos mínimos entre dos golpes del mismo palo (evita dobles)
-DIAGNOSTICO_GOLPES = True   # True: escribe en la consola por qué un "casi golpe" no ha sonado (para ajustar). Luego False
+DIAGNOSTICO_GOLPES = False   # True: escribe en la consola por qué un "casi golpe" no ha sonado (para ajustar). Luego False
 TIEMPO_ILUMINADO = 0.2      # segundos que brilla el instrumento golpeado
 
 # ---------- Desbloqueo: lectura de partituras ----------

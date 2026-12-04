@@ -28,7 +28,7 @@ class Bateria:
         pygame.mixer.init(frequency=44100,   # muestras por segundo (calidad CD)
                           size=-16,          # 16 bits con signo
                           channels=1,        # mono: para golpes de batería no hace falta estéreo
-                          buffer=512)        # buffer pequeño = menos retraso: 512/44100 ≈ 12 ms (el de por defecto, ≈ 93 ms, se nota)
+                          buffer=512)        # buffer pequeño = menos retraso: 512/44100 ≈ 12 ms. Lo fijamos aunque en pygame 2 ya es el valor por defecto (en versiones antiguas era 4096 ≈ 93 ms, y se nota)
         pygame.mixer.set_num_channels(16)    # hasta 16 sonidos a la vez: si suena el platillo y damos al charles, no se corta
 
         # Cargamos todos los .wav UNA vez al empezar (cargarlos en el golpe añadiría retraso).

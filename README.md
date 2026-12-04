@@ -28,7 +28,7 @@ flowchart TD
    - SIFT solo se ejecuta mientras AirDrum está bloqueado, para no perder FPS al tocar.
 5. **Batería:**
    - **Tambores** (caja, tom 1 y tom 2): un golpe es cuando la bola cruza hacia abajo la línea del parche lo bastante rápido (velocidad de Kalman mayor que `VEL_GOLPE`). Si en un frame cruza dos parches, suena el que tiene la bola más centrada.
-   - **Platillos** (platillo y charles): se golpean de lado o en diagonal, así que basta con que la bola **entre** en su zona (su elipse agrandada con un margen) lo bastante rápido y en cualquier dirección, salvo hacia arriba.
+   - **Platillos** (platillo y charles): se golpean de lado o en diagonal, así que cada uno tiene una **franja** (todo lo que queda a la izquierda del tom 1 o a la derecha del tom 2, desde `Y_MIN_PLATILLOS` hacia abajo). Suena si la bola se mueve dentro de su franja lo bastante rápido y en cualquier dirección, salvo hacia arriba, y no vuelve a sonar hasta que la baqueta frena, sube o sale de la franja.
    - **Volumen según la fuerza:** cuanto más rápido es el golpe, más alto suena. Va en línea recta desde `VOLUMEN_MINIMO` (el golpe más lento que cuenta) hasta el máximo (a `VEL_MAXIMA` o más).
    - **Antirrebote:** una misma baqueta no puede sonar dos veces en menos de 0,12 s.
 6. **Modo ritmo (tecla `m`):** suena una canción en versión "8 bits" sintetizada con NumPy (clásicos de dominio público) y el tambor que toca **se enciende en neón** un poco antes de su momento. Al golpearlo, sale **PERFECTO** (a menos de 0,15 s, 100 puntos), **BIEN** (a menos de 0,35 s, 50 puntos) o **FALLO**. Se cuentan los puntos, el combo y el récord, y al final sale el % de aciertos y el desfase medio de los golpes (para ajustar `LATENCIA`).
@@ -154,7 +154,7 @@ AirDrum/
 
 ## Ajustes
 
-Todos los números ajustables están en `src/config.py`: rango de color, parámetros de MOG2, Q y R de Kalman, posición de los instrumentos, umbral de velocidad del golpe, volumen según la fuerza (`VEL_MAXIMA`, `VOLUMEN_MINIMO`), zona de los platillos (`MARGEN_PLATILLO_X`, `MARGEN_PLATILLO_Y`), contraseña, parámetros de SIFT, Hough y el decodificador, parámetros del filtro de partículas y del modo ritmo (ventanas de PERFECTO y BIEN, `ENCENDIDO_ANTES`, `LATENCIA` y volúmenes).
+Todos los números ajustables están en `src/config.py`: rango de color, parámetros de MOG2, Q y R de Kalman, posición de los instrumentos, umbral de velocidad del golpe, volumen según la fuerza (`VEL_MAXIMA`, `VOLUMEN_MINIMO`), franjas de los platillos (`zona` de cada platillo e `Y_MIN_PLATILLOS`), contraseña, parámetros de SIFT, Hough y el decodificador, parámetros del filtro de partículas y del modo ritmo (ventanas de PERFECTO y BIEN, `ENCENDIDO_ANTES`, `LATENCIA` y volúmenes).
 
 ## Vídeo
 
