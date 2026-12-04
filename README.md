@@ -158,7 +158,7 @@ Todos los números ajustables están en `src/config.py`: rango de color, paráme
 
 ## Vídeo
 
-Vídeo de demostración: *(enlace pendiente)*
+Vídeo de demostración: [videodemoAirdrum.mp4](https://upcomillas-my.sharepoint.com/:v:/r/personal/202405797_alu_comillas_edu/Documents/Datos%20adjuntos/videodemoAirdrum.mp4?d=wf42ae35278e344b6808a7db149d71c5a&csf=1&web=1&e=kZY7Uk) (también en `Link al vídeo.pdf`)
 
 ## Autoras
 
